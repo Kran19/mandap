@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { CurrentAdminUser } from '@/types';
 import Sidebar from './Sidebar';
 import Header from './Header';
+import AdminSessionTimeout from './AdminSessionTimeout';
+import { ConfirmDialogProvider } from '@/components/ui/ConfirmDialogProvider';
 
 interface AdminShellProps {
   user: CurrentAdminUser | null;
@@ -14,7 +16,8 @@ export default function AdminShell({ user, children }: AdminShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <>
+    <ConfirmDialogProvider>
+      <AdminSessionTimeout enabled={Boolean(user)} />
       <Sidebar user={user} open={sidebarOpen} setOpen={setSidebarOpen} />
       
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -26,6 +29,6 @@ export default function AdminShell({ user, children }: AdminShellProps) {
           </div>
         </main>
       </div>
-    </>
+    </ConfirmDialogProvider>
   );
 }

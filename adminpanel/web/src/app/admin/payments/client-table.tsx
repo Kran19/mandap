@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { useTableQueryParams } from '@/lib/use-table-query';
 import { createRefundAction } from './actions';
+import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 
 export function PaymentsClientTable({
   initialData,
@@ -21,13 +22,21 @@ export function PaymentsClientTable({
   canRefund: boolean;
 }) {
   const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
+  const { confirm } = useConfirm();
   const [searchInput, setSearchInput] = useState(search);
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   const handleRefund = async (p: AdminPaymentRow) => {
     const amount = parseFloat(p.amount);
-    if (!window.confirm(`Issue full refund of ${p.currency} ${amount} for payment ${p.providerPaymentId || p.id}?`)) return;
+    const confirmed = await confirm({
+      title: 'Issue Full Refund',
+      message: `Issue a full refund of ${p.currency} ${amount} for payment ${p.providerPaymentId || p.id}? This cannot be reversed.`,
+      confirmLabel: 'Issue Refund',
+      cancelLabel: 'Cancel',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setRefundingId(p.id);
     setMsg(null);
     const res = await createRefundAction(p.id, amount, 'Admin refund');

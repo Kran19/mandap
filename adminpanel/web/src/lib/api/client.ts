@@ -25,11 +25,15 @@ async function getRefreshToken() {
   return cookieStore.get('refreshToken')?.value;
 }
 
+export const ADMIN_IDLE_TIMEOUT_SECONDS = 2 * 60 * 60; // 2 hours
+export const ADMIN_LAST_ACTIVE_COOKIE = 'adminLastActive';
+
 export async function clearAuthCookies() {
   try {
     const cookieStore = await cookies();
     cookieStore.delete('accessToken');
     cookieStore.delete('refreshToken');
+    cookieStore.delete(ADMIN_LAST_ACTIVE_COOKIE);
   } catch {
     // Ignore error in Server Components where cookies are read-only
   }
@@ -44,13 +48,62 @@ export async function setAuthCookies(accessToken: string, refreshToken: string) 
       secure: isSecure,
       sameSite: 'lax',
       path: '/',
+      maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
     });
     cookieStore.set('refreshToken', refreshToken, {
       httpOnly: true,
       secure: isSecure,
       sameSite: 'lax',
       path: '/',
+      maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
     });
+    cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, String(Date.now()), {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+    });
+  } catch {
+    // Ignore error in Server Components where cookies are read-only
+  }
+}
+
+export async function touchAdminSessionActivity() {
+  try {
+    const cookieStore = await cookies();
+    const isSecure = process.env.HTTPS_ENABLED === 'true';
+    const accessToken = cookieStore.get('accessToken')?.value;
+    const refreshToken = cookieStore.get('refreshToken')?.value;
+
+    if (!accessToken && !refreshToken) return;
+
+    cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, String(Date.now()), {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+    });
+
+    if (accessToken) {
+      cookieStore.set('accessToken', accessToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+      });
+    }
+    if (refreshToken) {
+      cookieStore.set('refreshToken', refreshToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+      });
+    }
   } catch {
     // Ignore error in Server Components where cookies are read-only
   }

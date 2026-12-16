@@ -8,9 +8,11 @@ import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { useTableQueryParams } from '@/lib/use-table-query';
 import { deletePlanAction } from './[id]/actions';
+import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 
 export function PlansClientTable({ initialData, search }: { initialData: PaginatedResponse<Plan>; search: string }) {
   const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
+  const { confirm } = useConfirm();
 
   const [searchInput, setSearchInput] = useState(search);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -22,7 +24,14 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
   };
 
   const handleDelete = async (plan: Plan) => {
-    if (!window.confirm(`Delete or archive plan "${plan.name}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Delete or Archive Plan',
+      message: `Are you sure you want to delete or archive "${plan.name}"? Active subscribers will remain intact if archived.`,
+      confirmLabel: 'Delete Plan',
+      cancelLabel: 'Keep Plan',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setDeletingId(plan.id);
     setMsg(null);
     const res = await deletePlanAction(plan.id);

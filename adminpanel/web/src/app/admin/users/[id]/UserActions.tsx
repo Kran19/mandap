@@ -11,9 +11,11 @@ import {
   resetUserTrialClaim,
 } from './actions';
 import { CalendarPlus, Sparkles, UserCog, RotateCcw, Save } from 'lucide-react';
+import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 
 export default function UserActions({ user, plans = [] }: { user: User; plans?: Plan[] }) {
   const router = useRouter();
+  const { confirm } = useConfirm();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -131,7 +133,13 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
   };
 
   const handleResetTrialClaim = async () => {
-    if (!window.confirm('Clear TrialClaim & TrialSetup lock records for this user?')) return;
+    const confirmed = await confirm({
+      title: 'Clear Trial Eligibility Lock',
+      message: 'Clear TrialClaim & TrialSetup lock records for this user so they can start a new trial?',
+      confirmLabel: 'Clear Records',
+      tone: 'warning',
+    });
+    if (!confirmed) return;
     setIsResettingClaim(true);
     setError(null);
     setSuccessMsg(null);
@@ -152,11 +160,16 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
 
   const handleToggleStatus = async () => {
     const newStatus = isActive ? 'SUSPENDED' : 'ACTIVE';
-    const confirmMessage = isActive
-      ? 'Are you sure you want to suspend this user? Their active sessions will be terminated.'
-      : 'Are you sure you want to activate this user?';
+    const confirmed = await confirm({
+      title: isActive ? 'Suspend User Account' : 'Activate User Account',
+      message: isActive
+        ? 'Are you sure you want to suspend this user? All active sessions will be terminated.'
+        : 'Are you sure you want to reactivate this user account?',
+      confirmLabel: isActive ? 'Suspend User' : 'Activate User',
+      tone: isActive ? 'warning' : 'primary',
+    });
 
-    if (!window.confirm(confirmMessage)) return;
+    if (!confirmed) return;
 
     setIsSubmitting(true);
     setError(null);
@@ -182,11 +195,13 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
       user.phone ||
       user.email ||
       user.id;
-    if (
-      !window.confirm(
-        `Are you sure you want to permanently delete user "${displayName}"? This action cannot be undone.`,
-      )
-    ) {
+    const confirmed = await confirm({
+      title: 'Delete User Permanently',
+      message: `Are you sure you want to permanently delete "${displayName}"? This action cannot be undone.`,
+      confirmLabel: 'Delete User',
+      tone: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
 

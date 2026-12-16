@@ -15,6 +15,11 @@ export default function Header({ user, setSidebarOpen }: HeaderProps) {
 
   const handleLogout = async () => {
     try {
+      try {
+        localStorage.setItem('mandap_admin_force_logout', String(Date.now()));
+      } catch {
+        // Ignore storage restrictions
+      }
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch (e) {
       console.error('Logout failed', e);

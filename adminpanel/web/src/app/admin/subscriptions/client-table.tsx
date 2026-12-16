@@ -4,9 +4,11 @@ import { useState } from 'react';
 import { PaginatedResponse } from '@/types';
 import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import Link from 'next/link';
-import { Search, CalendarPlus, SlidersHorizontal, X } from 'lucide-react';
+import { Search, CalendarPlus, SlidersHorizontal } from 'lucide-react';
 import { useTableQueryParams } from '@/lib/use-table-query';
 import { extendSubscriptionAction } from './actions';
+import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
+import { PremiumModal } from '@/components/ui/PremiumModal';
 
 export interface AdminSubscriptionRow {
   id: string;
@@ -39,6 +41,7 @@ export function SubscriptionsClientTable({
   selectedStatus?: string;
 }) {
   const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
+  const { confirm } = useConfirm();
 
   const [searchInput, setSearchInput] = useState(search);
   const [extendingId, setExtendingId] = useState<string | null>(null);
@@ -60,7 +63,13 @@ export function SubscriptionsClientTable({
 
   const handleExtend = async (row: AdminSubscriptionRow, addDays: number) => {
     const label = row.ownerUser?.phone || row.ownerUser?.email || row.organization?.name || row.id;
-    if (!window.confirm(`Add +${addDays} days to subscription for ${label}?`)) return;
+    const confirmed = await confirm({
+      title: 'Extend Subscription',
+      message: `Add +${addDays} days to the subscription for ${label}?`,
+      confirmLabel: `Add +${addDays} Days`,
+      tone: 'warning',
+    });
+    if (!confirmed) return;
 
     setExtendingId(row.id);
     setError(null);
@@ -279,98 +288,96 @@ export function SubscriptionsClientTable({
         emptyMessage={search ? 'No subscriptions found matching your search.' : 'No recorded subscriptions yet.'}
       />
 
-      {editingRow && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-bold text-gray-900">
-                Adjust Subscription ({editingRow.ownerUser?.phone || editingRow.organization?.name})
-              </h2>
-              <button type="button" onClick={() => setEditingRow(null)}>
-                <X className="w-5 h-5 text-gray-400" />
-              </button>
-            </div>
-            <form onSubmit={handleModalSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Mode</label>
-                <select
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as any)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white"
-                >
-                  <option value="add">Add Days (+)</option>
-                  <option value="set_days">Set Remaining Days (=)</option>
-                  <option value="set_end_date">Set Exact Expiry Date</option>
-                  <option value="set_status">Change Status Only</option>
-                </select>
-              </div>
-              {mode === 'set_end_date' ? (
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">End Date (IST)</label>
-                  <input
-                    required
-                    type="date"
-                    value={exactEndDate}
-                    onChange={(e) => setExactEndDate(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              ) : mode !== 'set_status' ? (
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Days</label>
-                  <input
-                    required
-                    type="number"
-                    min={mode === 'set_days' ? 0 : 1}
-                    max={3650}
-                    value={days}
-                    onChange={(e) => setDays(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              ) : null}
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Status</label>
-                <select
-                  value={statusTarget}
-                  onChange={(e) => setStatusTarget(e.target.value as any)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white"
-                >
-                  <option value="TRIALING">TRIALING</option>
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="EXPIRED">EXPIRED</option>
-                  <option value="CANCELLED">CANCELLED</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Reason / Note</label>
-                <input
-                  type="text"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t">
-                <button
-                  type="button"
-                  onClick={() => setEditingRow(null)}
-                  className="rounded-md bg-white px-3 py-2 text-sm font-medium text-gray-700 ring-1 ring-gray-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={extendingId === editingRow.id}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-                >
-                  Save Adjustment
-                </button>
-              </div>
-            </form>
+      <PremiumModal
+        open={Boolean(editingRow)}
+        onClose={() => setEditingRow(null)}
+        title="Adjust Subscription"
+        subtitle={editingRow?.ownerUser?.phone || editingRow?.organization?.name || undefined}
+        icon={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-indigo-200/80">
+            <SlidersHorizontal className="h-5 w-5" />
           </div>
-        </div>
-      )}
+        }
+      >
+        <form onSubmit={handleModalSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Mode</label>
+            <select
+              value={mode}
+              onChange={(e) => setMode(e.target.value as any)}
+              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="add">Add Days (+)</option>
+              <option value="set_days">Set Remaining Days (=)</option>
+              <option value="set_end_date">Set Exact Expiry Date</option>
+              <option value="set_status">Change Status Only</option>
+            </select>
+          </div>
+          {mode === 'set_end_date' ? (
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">End Date (IST)</label>
+              <input
+                required
+                type="date"
+                value={exactEndDate}
+                onChange={(e) => setExactEndDate(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          ) : mode !== 'set_status' ? (
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Days</label>
+              <input
+                required
+                type="number"
+                min={mode === 'set_days' ? 0 : 1}
+                max={3650}
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          ) : null}
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Status</label>
+            <select
+              value={statusTarget}
+              onChange={(e) => setStatusTarget(e.target.value as any)}
+              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="TRIALING">TRIALING</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="EXPIRED">EXPIRED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Reason / Note</label>
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+          <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setEditingRow(null)}
+              className="rounded-xl bg-white px-4 py-2 text-sm font-medium text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={extendingId === editingRow?.id}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50 shadow-sm shadow-indigo-600/20 transition-colors cursor-pointer"
+            >
+              Save Adjustment
+            </button>
+          </div>
+        </form>
+      </PremiumModal>
     </div>
   );
 }

@@ -5,8 +5,10 @@ import { PaginatedResponse, User } from '@/types';
 import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
-import { Search, CalendarPlus, UserPlus, Users, CheckCircle2, X } from 'lucide-react';
+import { Search, CalendarPlus, UserPlus, Users, CheckCircle2 } from 'lucide-react';
 import { useTableQueryParams } from '@/lib/use-table-query';
+import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
+import { PremiumModal } from '@/components/ui/PremiumModal';
 import {
   deleteUser,
   extendUserTrial,
@@ -26,6 +28,7 @@ export function UsersClientTable({
   selectedTrialFilter?: string;
 }) {
   const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
+  const { confirm } = useConfirm();
 
   const [searchInput, setSearchInput] = useState(search);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -83,7 +86,13 @@ export function UsersClientTable({
       user.email ||
       [user.firstName, user.lastName].filter(Boolean).join(' ') ||
       user.id;
-    if (!window.confirm(`Add +${days} days of free trial for ${label}?`)) {
+    const confirmed = await confirm({
+      title: 'Extend Free Trial',
+      message: `Add +${days} days of free trial for ${label}?`,
+      confirmLabel: `Add +${days} Days`,
+      tone: 'warning',
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -119,11 +128,13 @@ export function UsersClientTable({
       user.phone ||
       user.email ||
       user.id;
-    if (
-      !window.confirm(
-        `Are you sure you want to permanently delete user "${displayName}"? This action cannot be undone.`,
-      )
-    ) {
+    const confirmed = await confirm({
+      title: 'Delete User Permanently',
+      message: `Are you sure you want to permanently delete "${displayName}"? This action cannot be undone.`,
+      confirmLabel: 'Delete User',
+      tone: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -510,229 +521,230 @@ export function UsersClientTable({
       />
 
       {/* Create User Modal */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-bold text-gray-900">Create New User</h2>
-              <button type="button" onClick={() => setShowCreateModal(false)}>
-                <X className="w-5 h-5 text-gray-400 hover:text-gray-600" />
-              </button>
-            </div>
-            <form onSubmit={handleCreateSubmit} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Phone Number *
-                  </label>
-                  <input
-                    required
-                    type="tel"
-                    placeholder="e.g. 9327699819"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Email (Optional)
-                  </label>
-                  <input
-                    type="email"
-                    placeholder="user@example.com"
-                    value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">First Name</label>
-                  <input
-                    type="text"
-                    value={newFirstName}
-                    onChange={(e) => setNewFirstName(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Last Name</label>
-                  <input
-                    type="text"
-                    value={newLastName}
-                    onChange={(e) => setNewLastName(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Password * (min 8 chars)
-                  </label>
-                  <input
-                    required
-                    minLength={8}
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Gender</label>
-                  <select
-                    value={newGender}
-                    onChange={(e) => setNewGender(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="">Not specified</option>
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                    <option value="OTHER">Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Aadhaar Number
-                  </label>
-                  <input
-                    type="text"
-                    value={newAadhaar}
-                    onChange={(e) => setNewAadhaar(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">
-                    Initial Trial Days
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={3650}
-                    value={newTrialDays}
-                    onChange={(e) => setNewTrialDays(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <label className="flex items-center gap-2 text-sm text-gray-700">
-                  <input
-                    type="checkbox"
-                    checked={newMarkVerified}
-                    onChange={(e) => setNewMarkVerified(e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 text-blue-600"
-                  />
-                  Mark mobile/email verified immediately
-                </label>
-                <select
-                  value={newSubStatus}
-                  onChange={(e) => setNewSubStatus(e.target.value as 'TRIALING' | 'ACTIVE')}
-                  className="rounded-md border border-gray-300 px-2 py-1 text-sm bg-white"
-                >
-                  <option value="TRIALING">Free Trial</option>
-                  <option value="ACTIVE">Paid Plan</option>
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="rounded-md bg-white px-3 py-2 text-sm font-medium text-gray-700 ring-1 ring-gray-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isCreating}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-                >
-                  {isCreating ? 'Creating...' : 'Create User'}
-                </button>
-              </div>
-            </form>
+      <PremiumModal
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+        title="Create New User"
+        subtitle="Provision an account with an initial trial or active plan"
+        maxWidthClass="max-w-lg"
+        icon={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-200/80">
+            <UserPlus className="h-5 w-5" />
           </div>
-        </div>
-      )}
+        }
+      >
+        <form onSubmit={handleCreateSubmit} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Phone Number *
+              </label>
+              <input
+                required
+                type="tel"
+                placeholder="e.g. 9327699819"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Email (Optional)
+              </label>
+              <input
+                type="email"
+                placeholder="user@example.com"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">First Name</label>
+              <input
+                type="text"
+                value={newFirstName}
+                onChange={(e) => setNewFirstName(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Last Name</label>
+              <input
+                type="text"
+                value={newLastName}
+                onChange={(e) => setNewLastName(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Password * (min 8 chars)
+              </label>
+              <input
+                required
+                minLength={8}
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Gender</label>
+              <select
+                value={newGender}
+                onChange={(e) => setNewGender(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="">Not specified</option>
+                <option value="MALE">Male</option>
+                <option value="FEMALE">Female</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Aadhaar Number
+              </label>
+              <input
+                type="text"
+                value={newAadhaar}
+                onChange={(e) => setNewAadhaar(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                Initial Trial Days
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={3650}
+                value={newTrialDays}
+                onChange={(e) => setNewTrialDays(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+          <div className="flex items-center justify-between pt-1">
+            <label className="flex items-center gap-2 text-sm text-gray-700">
+              <input
+                type="checkbox"
+                checked={newMarkVerified}
+                onChange={(e) => setNewMarkVerified(e.target.checked)}
+                className="h-4 w-4 rounded border-gray-300 text-blue-600"
+              />
+              Mark mobile/email verified immediately
+            </label>
+            <select
+              value={newSubStatus}
+              onChange={(e) => setNewSubStatus(e.target.value as 'TRIALING' | 'ACTIVE')}
+              className="rounded-xl border border-gray-300 px-2.5 py-1.5 text-sm bg-white"
+            >
+              <option value="TRIALING">Free Trial</option>
+              <option value="ACTIVE">Paid Plan</option>
+            </select>
+          </div>
+          <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="rounded-xl bg-white px-4 py-2 text-sm font-medium text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isCreating}
+              className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 shadow-sm shadow-blue-600/20 transition-colors cursor-pointer"
+            >
+              {isCreating ? 'Creating...' : 'Create User'}
+            </button>
+          </div>
+        </form>
+      </PremiumModal>
 
       {/* Bulk Trial Extension Modal */}
-      {showBulkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between border-b pb-3">
-              <h2 className="text-lg font-bold text-gray-900">Bulk Trial / Plan Extension</h2>
-              <button type="button" onClick={() => setShowBulkModal(false)}>
-                <X className="w-5 h-5 text-gray-400 hover:text-gray-600" />
-              </button>
-            </div>
-            <form onSubmit={handleBulkSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Apply To</label>
-                <select
-                  value={bulkScope}
-                  onChange={(e) => setBulkScope(e.target.value as 'selected' | 'all')}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white"
-                >
-                  <option value="all">All ACTIVE Users</option>
-                  <option value="selected" disabled={selectedIds.length === 0}>
-                    Selected Users ({selectedIds.length})
-                  </option>
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Days to Add</label>
-                  <input
-                    required
-                    type="number"
-                    min={1}
-                    max={3650}
-                    value={bulkDays}
-                    onChange={(e) => setBulkDays(e.target.value)}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-700 mb-1">Grant As</label>
-                  <select
-                    value={bulkStatus}
-                    onChange={(e) => setBulkStatus(e.target.value as 'TRIALING' | 'ACTIVE')}
-                    className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm bg-white"
-                  >
-                    <option value="TRIALING">Free Trial</option>
-                    <option value="ACTIVE">Paid Plan</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-gray-700 mb-1">Reason / Note</label>
-                <input
-                  type="text"
-                  value={bulkReason}
-                  onChange={(e) => setBulkReason(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t">
-                <button
-                  type="button"
-                  onClick={() => setShowBulkModal(false)}
-                  className="rounded-md bg-white px-3 py-2 text-sm font-medium text-gray-700 ring-1 ring-gray-300"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isBulkRunning}
-                  className="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
-                >
-                  {isBulkRunning ? 'Updating...' : 'Apply Bulk Extension'}
-                </button>
-              </div>
-            </form>
+      <PremiumModal
+        open={showBulkModal}
+        onClose={() => setShowBulkModal(false)}
+        title="Bulk Trial / Plan Extension"
+        subtitle="Extend active trial or paid days for selected or all active users"
+        icon={
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-200/80">
+            <Users className="h-5 w-5" />
           </div>
-        </div>
-      )}
+        }
+      >
+        <form onSubmit={handleBulkSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Apply To</label>
+            <select
+              value={bulkScope}
+              onChange={(e) => setBulkScope(e.target.value as 'selected' | 'all')}
+              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="all">All ACTIVE Users</option>
+              <option value="selected" disabled={selectedIds.length === 0}>
+                Selected Users ({selectedIds.length})
+              </option>
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Days to Add</label>
+              <input
+                required
+                type="number"
+                min={1}
+                max={3650}
+                value={bulkDays}
+                onChange={(e) => setBulkDays(e.target.value)}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-700 mb-1">Grant As</label>
+              <select
+                value={bulkStatus}
+                onChange={(e) => setBulkStatus(e.target.value as 'TRIALING' | 'ACTIVE')}
+                className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="TRIALING">Free Trial</option>
+                <option value="ACTIVE">Paid Plan</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-700 mb-1">Reason / Note</label>
+            <input
+              type="text"
+              value={bulkReason}
+              onChange={(e) => setBulkReason(e.target.value)}
+              className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            />
+          </div>
+          <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowBulkModal(false)}
+              className="rounded-xl bg-white px-4 py-2 text-sm font-medium text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isBulkRunning}
+              className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50 shadow-sm shadow-amber-600/20 transition-colors cursor-pointer"
+            >
+              {isBulkRunning ? 'Updating...' : 'Apply Bulk Extension'}
+            </button>
+          </div>
+        </form>
+      </PremiumModal>
     </div>
   );
 }

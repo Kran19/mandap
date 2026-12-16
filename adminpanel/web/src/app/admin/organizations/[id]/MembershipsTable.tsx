@@ -6,6 +6,7 @@ import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { removeMember, updateMemberRole } from './actions';
 import Link from 'next/link';
 import { useTableQueryParams } from '@/lib/use-table-query';
+import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 
 export default function MembershipsTable({ 
   organizationId, 
@@ -15,10 +16,17 @@ export default function MembershipsTable({
   initialData: PaginatedResponse<OrganizationMember> 
 }) {
   const { handlePageChange, handleLimitChange } = useTableQueryParams();
+  const { confirm, showAlert } = useConfirm();
   const [error, setError] = useState<string | null>(null);
 
   const handleRemove = async (userId: string) => {
-    if (!window.confirm("Are you sure you want to remove this member from the organization?")) return;
+    const confirmed = await confirm({
+      title: 'Remove Organization Member',
+      message: 'Are you sure you want to remove this member from the organization?',
+      confirmLabel: 'Remove Member',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setError(null);
     try {
       const res = await removeMember(organizationId, userId);
@@ -31,12 +39,22 @@ export default function MembershipsTable({
   const handleChangeRole = async (userId: string, currentRole: string) => {
     // Only EDITOR/VIEWER changes are supported through generic endpoints
     if (currentRole === 'OWNER') {
-      alert('OWNER role cannot be modified through this interface.');
+      await showAlert({
+        title: 'Role Locked',
+        message: 'OWNER role cannot be modified through this interface.',
+        tone: 'info',
+      });
       return;
     }
     
     const newRole = currentRole === 'EDITOR' ? 'VIEWER' : 'EDITOR';
-    if (!window.confirm(`Are you sure you want to change this member to ${newRole}?`)) return;
+    const confirmed = await confirm({
+      title: 'Change Member Role',
+      message: `Are you sure you want to change this member's role to ${newRole}?`,
+      confirmLabel: `Change to ${newRole}`,
+      tone: 'primary',
+    });
+    if (!confirmed) return;
 
     setError(null);
     try {

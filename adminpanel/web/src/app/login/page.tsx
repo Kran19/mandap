@@ -1,11 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff } from 'lucide-react';
+import { Clock, Eye, EyeOff } from 'lucide-react';
 import { z } from 'zod';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+
+const subscribeNoop = () => () => {};
+const getClientTimeoutReason = () =>
+  new URLSearchParams(window.location.search).get('reason');
+const getServerTimeoutReason = () => null;
 
 const loginSchema = z.object({
   email: z.string().email({ message: 'Invalid email address' }),
@@ -18,6 +23,23 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const loginReason = useSyncExternalStore(
+    subscribeNoop,
+    getClientTimeoutReason,
+    getServerTimeoutReason,
+  );
+  const sessionMessage =
+    loginReason === 'session_timeout'
+      ? 'You were automatically signed out after 2 hours of inactivity.'
+      : null;
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem('mandap_admin_force_logout');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
@@ -72,6 +94,15 @@ export default function LoginPage() {
         </div>
 
         <form className="mt-8 space-y-6" onSubmit={form.handleSubmit(onSubmit)}>
+          {sessionMessage && !error && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-4">
+              <div className="flex items-center gap-3">
+                <Clock className="h-5 w-5 shrink-0 text-amber-300" aria-hidden="true" />
+                <p className="text-sm text-amber-200">{sessionMessage}</p>
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg bg-red-500/10 border border-red-500/30 p-4">
               <div className="flex items-center">

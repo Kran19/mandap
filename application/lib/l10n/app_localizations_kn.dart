@@ -377,6 +377,9 @@ class AppLocalizationsKn extends AppLocalizations {
   String get fullNameOptional => 'Full Name (optional)';
 
   @override
+  String get fullNameRequired => 'Full Name *';
+
+  @override
   String get emailOptional => 'Email (optional)';
 
   @override

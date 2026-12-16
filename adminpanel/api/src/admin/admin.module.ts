@@ -29,6 +29,7 @@ import { AdminAuditLogsController } from './controllers/admin-audit-logs.control
 import { AdminVerificationLogsController } from './controllers/admin-verification-logs.controller.js';
 import { AdminController } from './controllers/admin.controller.js';
 import { AdminBillingController } from './controllers/admin-billing.controller.js';
+import { AdminSettingsController } from './controllers/admin-settings.controller.js';
 
 @Module({
   imports: [AuthModule, PrismaModule, BillingModule],
@@ -46,6 +47,7 @@ import { AdminBillingController } from './controllers/admin-billing.controller.j
     AdminVerificationLogsController,
     AdminController,
     AdminBillingController,
+    AdminSettingsController,
   ],
   providers: [
     AdminAuditService,

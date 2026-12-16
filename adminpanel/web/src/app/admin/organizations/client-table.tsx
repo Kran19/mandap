@@ -8,24 +8,27 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 
-export function OrganizationsClientTable({ initialData, search }: { initialData: PaginatedResponse<Organization>, search: string }) {
+export function OrganizationsClientTable({
+  initialData,
+  search,
+}: {
+  initialData: PaginatedResponse<Organization>;
+  search: string;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  
+
   const [searchInput, setSearchInput] = useState(search);
 
   const createQueryString = useCallback(
     (name: string, value: string) => {
       const params = new URLSearchParams(searchParams.toString());
-      if (value) {
-        params.set(name, value);
-      } else {
-        params.delete(name);
-      }
+      if (value) params.set(name, value);
+      else params.delete(name);
       return params.toString();
     },
-    [searchParams]
+    [searchParams],
   );
 
   const handleSearch = (e: React.FormEvent) => {
@@ -41,21 +44,59 @@ export function OrganizationsClientTable({ initialData, search }: { initialData:
     {
       header: 'Name',
       cell: (org: Organization) => (
-        <div className="font-medium text-gray-900">
-          <Link href={`/admin/organizations/${org.id}`} className="hover:underline text-blue-600">
+        <div>
+          <Link href={`/admin/organizations/${org.id}`} className="font-medium hover:underline text-blue-600">
             {org.name}
           </Link>
+          <div className="text-xs text-gray-500 font-mono">{org.slug}</div>
         </div>
       ),
     },
-    { header: 'Slug', accessorKey: 'slug' as keyof Organization },
+    {
+      header: 'Owner / Phone',
+      cell: (org: Organization) => {
+        const owner = org.members?.[0]?.user;
+        if (!owner) return <span className="text-xs text-gray-400">-</span>;
+        return (
+          <div>
+            <Link href={`/admin/users/${owner.id}`} className="text-sm font-medium text-blue-600 hover:underline">
+              {[owner.firstName, owner.lastName].filter(Boolean).join(' ') || 'Owner'}
+            </Link>
+            <div className="text-xs font-mono text-gray-600">{owner.phone || owner.email || '-'}</div>
+          </div>
+        );
+      },
+    },
+    {
+      header: 'Usage',
+      cell: (org: Organization) => (
+        <span className="text-xs text-gray-600">
+          {org._count?.members ?? 0} members • {org._count?.projects ?? 0} projects
+        </span>
+      ),
+    },
+    {
+      header: 'Subscription',
+      cell: (org: Organization) => {
+        const sub = org.subscriptions?.[0];
+        return sub ? (
+          <StatusBadge status={sub.status} />
+        ) : (
+          <span className="text-xs text-gray-400">Fallback Trial</span>
+        );
+      },
+    },
     {
       header: 'Status',
       cell: (org: Organization) => <StatusBadge status={org.status} />,
     },
     {
       header: 'Created',
-      cell: (org: Organization) => new Date(org.createdAt).toLocaleDateString('en-GB'),
+      cell: (org: Organization) => (
+        <span suppressHydrationWarning>
+          {new Date(org.createdAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}
+        </span>
+      ),
     },
     {
       header: 'Actions',
@@ -64,7 +105,7 @@ export function OrganizationsClientTable({ initialData, search }: { initialData:
           Manage
         </Link>
       ),
-    }
+    },
   ];
 
   return (
@@ -96,7 +137,7 @@ export function OrganizationsClientTable({ initialData, search }: { initialData:
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
         rowKey={(row) => row.id}
-        emptyMessage={search ? "No organizations found matching your search." : "No organizations found."}
+        emptyMessage={search ? 'No organizations found matching your search.' : 'No organizations found.'}
       />
     </div>
   );

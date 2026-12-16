@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mandap/features/pole/presentation/pole_calculator_screen.dart';
 import 'package:mandap/features/pole/presentation/widgets/create_pole_dialog.dart';
 
@@ -145,6 +146,17 @@ void main() {
       expect(resultConfig!.plotLength, 100.0);
       expect(resultConfig!.plotWidth, 100.0);
       expect(resultConfig!.pipeSize, 15.0);
+    });
+
+    testWidgets('Left tool rail Pencil button opens CreatePoleDialog', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(createPoleTestSurface(length: 80.0, width: 80.0, pipeSize: 15.0));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Pen / Draw'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CreatePoleDialog), findsOneWidget);
     });
   });
 }

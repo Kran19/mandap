@@ -7,11 +7,11 @@ import { DataTable } from '@/components/tables/DataTable';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 
-export function AuditLogsClientTable({ initialData, search }: { initialData: PaginatedResponse<AuditLog>, search: string }) {
+export function AuditLogsClientTable({ initialData, search }: { initialData: PaginatedResponse<AuditLog>; search: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  
+
   const [searchInput, setSearchInput] = useState(search);
 
   const createQueryString = useCallback(
@@ -19,9 +19,10 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
       const params = new URLSearchParams(searchParams.toString());
       if (value) params.set(name, value);
       else params.delete(name);
+      if (name === 'search') params.delete('page');
       return params.toString();
     },
-    [searchParams]
+    [searchParams],
   );
 
   const handleSearch = (e: React.FormEvent) => {
@@ -37,24 +38,39 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
     {
       header: 'Action',
       cell: (log: AuditLog) => (
-        <div className="font-medium text-gray-900">
+        <div className="font-mono text-xs font-semibold text-gray-900">
           <Link href={`/admin/audit-logs/${log.id}`} className="hover:underline text-blue-600">
             {log.action}
           </Link>
         </div>
       ),
     },
-    { 
-      header: 'Actor', 
-      cell: (log: AuditLog) => log.actorUser ? `${log.actorUser.firstName} ${log.actorUser.lastName}` : (log.actorUserId || 'System')
-    },
-    { 
-      header: 'Target Resource', 
-      cell: (log: AuditLog) => `${log.targetResource} (${log.targetResourceId})`
+    {
+      header: 'Actor',
+      cell: (log: AuditLog) => {
+        if (log.actorUser) {
+          const name = [log.actorUser.firstName, log.actorUser.lastName].filter(Boolean).join(' ') || log.actorUser.email || log.actorUser.phone;
+          return <span className="text-sm text-gray-800">{name}</span>;
+        }
+        return <span className="text-xs font-mono text-gray-500">{log.actorUserId || log.adminId || 'System'}</span>;
+      },
     },
     {
-      header: 'Timestamp',
-      cell: (log: AuditLog) => <span suppressHydrationWarning>{new Date(log.createdAt).toLocaleString()}</span>,
+      header: 'Target Resource',
+      cell: (log: AuditLog) => (
+        <span className="text-sm text-gray-700">
+          {log.resourceType || '-'}{' '}
+          {log.resourceId ? <span className="font-mono text-xs text-gray-500">({log.resourceId})</span> : ''}
+        </span>
+      ),
+    },
+    {
+      header: 'Timestamp (IST)',
+      cell: (log: AuditLog) => (
+        <span className="text-xs text-gray-600" suppressHydrationWarning>
+          {new Date(log.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+        </span>
+      ),
     },
     {
       header: 'Details',
@@ -63,7 +79,7 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
           View
         </Link>
       ),
-    }
+    },
   ];
 
   return (
@@ -75,7 +91,7 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
           </div>
           <input
             type="text"
-            className="block w-full rounded-md border border-gray-300 pl-10 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="block w-full rounded-md border border-gray-300 pl-10 px-3 py-2 text-sm"
             placeholder="Search action or resource..."
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -95,7 +111,7 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
         rowKey={(row) => row.id}
-        emptyMessage={search ? "No audit logs found matching your search." : "No audit logs found."}
+        emptyMessage={search ? 'No audit logs found matching your search.' : 'No audit logs found.'}
       />
     </div>
   );

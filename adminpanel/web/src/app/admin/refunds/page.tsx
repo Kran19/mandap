@@ -1,18 +1,44 @@
 import { Metadata } from 'next';
+import { fetchApi } from '@/lib/api/client';
+import { PaginatedResponse, AdminRefundRow } from '@/types';
+import { RefundsClientTable } from './client-table';
 
 export const metadata: Metadata = {
   title: 'Refunds | Admin Panel',
 };
 
-export default async function RefundsPage() {
+export default async function RefundsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string; search?: string }>;
+}) {
+  const params = await searchParams;
+  const page = parseInt(params.page || '1', 10);
+  const search = params.search || '';
+
+  let response: PaginatedResponse<AdminRefundRow> | null = null;
+  let errorMsg: string | null = null;
+
+  try {
+    const query = new URLSearchParams({ page: page.toString(), limit: '20' });
+    if (search) query.set('search', search);
+    response = await fetchApi<PaginatedResponse<AdminRefundRow>>(`/api/v1/admin/refunds?${query.toString()}`);
+  } catch (error: any) {
+    errorMsg = error.status === 403 ? 'You do not have permission to view refunds.' : error.message || 'Failed to load refunds.';
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div>
         <h1 className="text-2xl font-bold text-gray-900">Refunds</h1>
+        <p className="text-sm text-gray-500 mt-1">Audit trail of issued payment refunds.</p>
       </div>
-      <div className="bg-white p-6 rounded-lg shadow text-gray-500">
-        Refunds data table implementation placeholder.
-      </div>
+
+      {errorMsg ? (
+        <div className="rounded-md bg-red-50 p-4 text-sm text-red-800">{errorMsg}</div>
+      ) : (
+        <RefundsClientTable initialData={response!} search={search} />
+      )}
     </div>
   );
 }

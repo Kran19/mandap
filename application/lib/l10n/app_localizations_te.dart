@@ -377,6 +377,9 @@ class AppLocalizationsTe extends AppLocalizations {
   String get fullNameOptional => 'పూర్తి పేరు (ఐచ్ఛికం)';
 
   @override
+  String get fullNameRequired => 'Full Name *';
+
+  @override
   String get emailOptional => 'ఈమెయిల్ (ఐచ్ఛికం)';
 
   @override

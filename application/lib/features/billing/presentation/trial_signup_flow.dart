@@ -69,7 +69,7 @@ class _TrialSignupFlowState extends State<TrialSignupFlow> {
     _nextStep();
   }
 
-  Future<void> _authorizeAutoPay() async {
+  Future<void> _processPayment() async {
     setState(() => _isProcessing = true);
     // Mock Razorpay SDK integration
     await Future.delayed(const Duration(seconds: 2));
@@ -84,7 +84,7 @@ class _TrialSignupFlowState extends State<TrialSignupFlow> {
         barrierDismissible: false,
         builder: (context) => AlertDialog(
           title: const Text('Success'),
-          content: const Text('Your 7-day free trial has been established!'),
+          content: const Text('Your free trial has been established!'),
           actions: [
             TextButton(
               onPressed: () {
@@ -103,7 +103,7 @@ class _TrialSignupFlowState extends State<TrialSignupFlow> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Start 7-Day Free Trial'),
+        title: const Text('Start Free Trial'),
       ),
       body: Stepper(
         currentStep: _currentStep,
@@ -115,7 +115,7 @@ class _TrialSignupFlowState extends State<TrialSignupFlow> {
           } else if (_currentStep == 2 && !_identityVerified) {
             _verifyIdentity();
           } else if (_currentStep == 3 && !_mandateAuthorized) {
-            _authorizeAutoPay();
+            _processPayment();
           } else {
             _nextStep();
           }
@@ -136,7 +136,7 @@ class _TrialSignupFlowState extends State<TrialSignupFlow> {
                   onPressed: _isProcessing ? null : details.onStepContinue,
                   child: _isProcessing 
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text(_currentStep == 3 ? 'Authorize AutoPay' : 'Continue'),
+                    : Text(_currentStep == 3 ? 'Proceed to Payment' : 'Continue'),
                 ),
                 if (_currentStep > 0)
                   TextButton(
@@ -214,9 +214,9 @@ class _TrialSignupFlowState extends State<TrialSignupFlow> {
             content: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: const [
-                Text('Set up AutoPay using Razorpay.'),
+                Text('Subscribe securely using Razorpay.'),
                 SizedBox(height: 8),
-                Text('You will not be charged today. After 7 days, your selected plan will automatically renew unless cancelled.'),
+                Text('Enjoy your free trial. Subscribe anytime to keep your access.'),
               ],
             ),
             isActive: _currentStep >= 3,

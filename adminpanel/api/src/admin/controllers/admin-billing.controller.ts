@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Body, Param, Query, UseGuards, Request } from '@nestjs/common';
 import { AdminBillingService } from '../services/admin-billing.service.js';
-import { AdminBillingQueryDto, AdminRefundDto } from '../dto/admin-billing.dto.js';
+import { AdminBillingQueryDto, AdminRefundDto, AdminExtendSubscriptionDto } from '../dto/admin-billing.dto.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { AdminPermissionGuard, RequireAdminPermission } from '../../auth/guards/admin-permission.guard.js';
 import { AdminPermissions } from '../constants/admin-permissions.js';
@@ -20,6 +20,16 @@ export class AdminBillingController {
   @RequireAdminPermission(AdminPermissions.SUBSCRIPTIONS_READ)
   findOneSubscription(@Request() req: any, @Param('id') id: string) {
     return this.adminBillingService.findOneSubscription(req.user.id, id);
+  }
+
+  @Post('subscriptions/:id/extend')
+  @RequireAdminPermission(AdminPermissions.SUBSCRIPTIONS_WRITE)
+  extendSubscription(
+    @Request() req: any,
+    @Param('id') id: string,
+    @Body() dto: AdminExtendSubscriptionDto,
+  ) {
+    return this.adminBillingService.extendSubscription(req.user.id, id, dto);
   }
 
   @Get('orders')

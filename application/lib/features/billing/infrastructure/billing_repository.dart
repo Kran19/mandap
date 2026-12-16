@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../domain/models/billing_pricing_config.dart';
 import '../domain/models/entitlement_result.dart';
 import '../../auth/infrastructure/auth_repository.dart';
 
@@ -19,35 +20,99 @@ class BillingRepository {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         return EntitlementResult.fromJson(data);
-      } else {
-        print('GET ENTITLEMENT ERROR STATUS: ${response.statusCode}, BODY: ${response.body}');
       }
-    } catch (e) {
-      // Network error or backend offline
-      print('GET ENTITLEMENT ERROR: $e');
+    } catch (_) {
       return null;
     }
     return null;
   }
 
+  Future<BillingPricingConfig?> getBillingConfig() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/billing/config'),
+      ).timeout(const Duration(seconds: 4));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        return BillingPricingConfig.fromConfigJson(data);
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<List<dynamic>> getActivePlans() async {
     final token = await tokenProvider.getAccessToken();
-    if (token == null) return [];
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/billing/plans'),
+        headers: token != null ? {'Authorization': 'Bearer $token'} : null,
+      ).timeout(const Duration(seconds: 5));
 
-    final response = await http.get(
-      Uri.parse('$baseUrl/billing/plans'),
-      headers: {'Authorization': 'Bearer $token'},
-    );
-
-    if (response.statusCode == 200) {
-      return jsonDecode(response.body) as List<dynamic>;
-    }
+      if (response.statusCode == 200) {
+        return jsonDecode(response.body) as List<dynamic>;
+      }
+    } catch (_) {}
     return [];
+  }
+
+  Future<Map<String, dynamic>?> createCheckoutOrder({
+    required String organizationId,
+    required String planSlug,
+    required String interval,
+  }) async {
+    final token = await tokenProvider.getAccessToken();
+    if (token == null) return null;
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/billing/checkout/$organizationId/order'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'planSlug': planSlug,
+        'interval': interval,
+      }),
+    ).timeout(const Duration(seconds: 10));
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> verifyCheckoutPayment({
+    required String organizationId,
+    required String providerOrderId,
+    required String providerPaymentId,
+    required String signature,
+  }) async {
+    final token = await tokenProvider.getAccessToken();
+    if (token == null) return null;
+
+    final response = await http.post(
+      Uri.parse('$baseUrl/billing/checkout/$organizationId/verify'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'providerOrderId': providerOrderId,
+        'providerPaymentId': providerPaymentId,
+        'signature': signature,
+      }),
+    ).timeout(const Duration(seconds: 10));
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>?> setupTrial({

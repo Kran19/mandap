@@ -1,7 +1,11 @@
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
-import { AdminFeatureFlagQueryDto, AdminCreateFeatureFlagDto, AdminUpdateFeatureFlagDto } from '../dto/admin-feature-flags.dto.js';
+import {
+  AdminFeatureFlagQueryDto,
+  AdminCreateFeatureFlagDto,
+  AdminUpdateFeatureFlagDto,
+} from '../dto/admin-feature-flags.dto.js';
 
 @Injectable()
 export class AdminFeatureFlagsService {
@@ -11,14 +15,14 @@ export class AdminFeatureFlagsService {
   ) {}
 
   async findAll(actorId: string, query: AdminFeatureFlagQueryDto) {
-    const { page, limit, search, isActive, skip } = query;
+    const { page = 1, limit = 20, search, enabled, skip } = query;
 
     const where: any = {};
-    if (isActive !== undefined) where.isActive = isActive;
+    if (enabled !== undefined) where.enabled = enabled;
     if (search) {
       where.OR = [
-        { name: { contains: search, mode: 'insensitive' } },
         { key: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } },
       ];
     }
 
@@ -48,12 +52,17 @@ export class AdminFeatureFlagsService {
   }
 
   async createFeatureFlag(actorId: string, dto: AdminCreateFeatureFlagDto) {
-    const existing = await this.prisma.featureFlag.findUnique({ where: { key: dto.key } });
+    const key = dto.key.trim();
+    const existing = await this.prisma.featureFlag.findUnique({ where: { key } });
     if (existing) throw new ConflictException('Feature flag with this key already exists');
 
     return this.prisma.$transaction(async (tx) => {
       const flag = await tx.featureFlag.create({
-        data: dto,
+        data: {
+          key,
+          description: dto.description?.trim() || null,
+          enabled: dto.enabled ?? false,
+        },
       });
 
       await this.auditService.log(actorId, 'FEATURE_FLAG_CREATED', 'FeatureFlag', flag.id, null, null, flag, tx);
@@ -68,7 +77,10 @@ export class AdminFeatureFlagsService {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.featureFlag.update({
         where: { id: flagId },
-        data: dto,
+        data: {
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+        },
       });
 
       await this.auditService.log(actorId, 'FEATURE_FLAG_UPDATED', 'FeatureFlag', flag.id, null, flag, updated, tx);

@@ -7,6 +7,7 @@ class PremiumAuthTextField extends StatefulWidget {
   final bool obscureText;
   final TextInputType keyboardType;
   final IconData? prefixIcon;
+  final Widget? suffixIcon;
   final int? maxLength;
   final List<TextInputFormatter>? inputFormatters;
   final Color? fillColor;
@@ -22,6 +23,7 @@ class PremiumAuthTextField extends StatefulWidget {
     this.obscureText = false,
     this.keyboardType = TextInputType.text,
     this.prefixIcon,
+    this.suffixIcon,
     this.maxLength,
     this.inputFormatters,
     this.fillColor,
@@ -93,7 +95,7 @@ class _PremiumAuthTextFieldState extends State<PremiumAuthTextField> {
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
                 )
-              : null,
+              : widget.suffixIcon,
           border: InputBorder.none,
           counterText: '',
           contentPadding: widget.contentPadding ?? const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

@@ -2,29 +2,52 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CurrentAdminUser } from '@/types';
-import { updateAdminProfile, changeAdminPassword } from './actions';
+import { AppSettings, CurrentAdminUser } from '@/types';
+import {
+  updateAdminProfile,
+  changeAdminPassword,
+  updateGlobalAppSettings,
+} from './actions';
 import { StatusBadge } from '@/components/ui/StatusBadge';
-import { 
-  User as UserIcon, 
-  Mail, 
-  Phone, 
-  Lock, 
-  Eye, 
-  EyeOff, 
-  CheckCircle2, 
-  AlertCircle, 
-  Shield, 
+import {
+  User as UserIcon,
+  Mail,
+  Phone,
+  Lock,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  AlertCircle,
+  Shield,
   Key,
-  Save
+  Save,
+  Sparkles,
 } from 'lucide-react';
 
 interface SettingsFormProps {
   user: CurrentAdminUser;
+  initialAppSettings?: AppSettings | null;
 }
 
-export default function SettingsForm({ user }: SettingsFormProps) {
+export default function SettingsForm({ user, initialAppSettings }: SettingsFormProps) {
   const router = useRouter();
+
+  // Global Platform Settings
+  const [defaultFreeTrialDays, setDefaultFreeTrialDays] = useState(
+    String(initialAppSettings?.defaultFreeTrialDays ?? 15),
+  );
+  const [supportEmail, setSupportEmail] = useState(
+    initialAppSettings?.supportEmail || 'support@mandapbuilder.com',
+  );
+  const [trialBannerEnabled, setTrialBannerEnabled] = useState(
+    initialAppSettings?.trialBannerEnabled ?? true,
+  );
+  const [trialBannerTitle, setTrialBannerTitle] = useState(
+    initialAppSettings?.trialBannerTitle || 'Free Trial Active',
+  );
+  const [isAppSaving, setIsAppSaving] = useState(false);
+  const [appSuccess, setAppSuccess] = useState<string | null>(null);
+  const [appError, setAppError] = useState<string | null>(null);
 
   // Profile Form State
   const [firstName, setFirstName] = useState(user.firstName || '');
@@ -44,6 +67,39 @@ export default function SettingsForm({ user }: SettingsFormProps) {
   const [isPasswordSaving, setIsPasswordSaving] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const handleGlobalSettingsSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedDays = parseInt(defaultFreeTrialDays, 10);
+    if (!Number.isFinite(parsedDays) || parsedDays < 1 || parsedDays > 3650) {
+      setAppError('Default free trial days must be between 1 and 3650.');
+      return;
+    }
+
+    setIsAppSaving(true);
+    setAppSuccess(null);
+    setAppError(null);
+    try {
+      const res = await updateGlobalAppSettings({
+        defaultFreeTrialDays: parsedDays,
+        supportEmail,
+        trialBannerEnabled,
+        trialBannerTitle,
+      });
+      if (res?.error) {
+        setAppError(res.error);
+      } else {
+        setAppSuccess(
+          `Global settings saved! New & unsubscribed trial users now use ${parsedDays} trial days.`,
+        );
+        router.refresh();
+      }
+    } catch (err: any) {
+      setAppError(err.message || 'Failed to save global settings.');
+    } finally {
+      setIsAppSaving(false);
+    }
+  };
 
   const handleProfileSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -117,6 +173,107 @@ export default function SettingsForm({ user }: SettingsFormProps) {
 
   return (
     <div className="space-y-8 max-w-4xl">
+      {/* 0. Global App & Trial Configuration Card */}
+      <div className="bg-white rounded-xl shadow-sm ring-1 ring-amber-200 overflow-hidden">
+        <div className="border-b border-amber-100 px-6 py-4 bg-amber-50/70 flex items-center gap-3">
+          <div className="p-2 bg-amber-100 text-amber-700 rounded-lg">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Global Free Trial & App Settings</h2>
+            <p className="text-xs text-gray-600">
+              Control default trial days, trial banner display, and support email synced to the Mandap Builder app.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleGlobalSettingsSubmit} className="p-6 space-y-5">
+          {appSuccess && (
+            <div className="flex items-center gap-2 rounded-lg bg-green-50 p-3 text-sm text-green-700 border border-green-200">
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+              <span>{appSuccess}</span>
+            </div>
+          )}
+          {appError && (
+            <div className="flex items-center gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700 border border-red-200">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <span>{appError}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="defaultFreeTrialDays" className="block text-sm font-medium text-gray-700 mb-1">
+                Default Free Trial Duration (Days)
+              </label>
+              <input
+                id="defaultFreeTrialDays"
+                type="number"
+                min={1}
+                max={3650}
+                required
+                value={defaultFreeTrialDays}
+                onChange={(e) => setDefaultFreeTrialDays(e.target.value)}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Applies immediately to complimentary trials across API and mobile app.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="supportEmail" className="block text-sm font-medium text-gray-700 mb-1">
+                Support Email
+              </label>
+              <input
+                id="supportEmail"
+                type="email"
+                required
+                value={supportEmail}
+                onChange={(e) => setSupportEmail(e.target.value)}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="trialBannerTitle" className="block text-sm font-medium text-gray-700 mb-1">
+                Trial Pop-up Title
+              </label>
+              <input
+                id="trialBannerTitle"
+                type="text"
+                value={trialBannerTitle}
+                onChange={(e) => setTrialBannerTitle(e.target.value)}
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
+              />
+            </div>
+
+            <div className="flex items-center pt-5">
+              <label className="flex items-center gap-2 text-sm font-medium text-gray-700">
+                <input
+                  type="checkbox"
+                  checked={trialBannerEnabled}
+                  onChange={(e) => setTrialBannerEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-gray-300 text-amber-600"
+                />
+                Enable Trial Countdown Pop-up & Banner in App
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={isAppSaving}
+              className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-amber-500 disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              {isAppSaving ? 'Saving App Settings...' : 'Save Global App Settings'}
+            </button>
+          </div>
+        </form>
+      </div>
+
       {/* 1. Profile Information Card */}
       <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-900/5 overflow-hidden">
         <div className="border-b border-gray-100 px-6 py-4 bg-gray-50/50 flex items-center justify-between">
@@ -157,7 +314,7 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Enter first name"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
               />
             </div>
 
@@ -171,7 +328,7 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Enter last name"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
               />
             </div>
           </div>
@@ -191,11 +348,9 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@example.com"
-                  className="w-full rounded-md border border-gray-300 pl-10 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 pl-10 px-3 py-2 text-sm text-gray-900"
                 />
               </div>
-              <p className="mt-1 text-xs text-gray-500">Used for login and administrative notifications.</p>
             </div>
 
             <div>
@@ -212,10 +367,9 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 9876543210"
-                  className="w-full rounded-md border border-gray-300 pl-10 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 pl-10 px-3 py-2 text-sm text-gray-900"
                 />
               </div>
-              <p className="mt-1 text-xs text-gray-500">Include country code (+91) or 10-digit mobile number.</p>
             </div>
           </div>
 
@@ -223,7 +377,7 @@ export default function SettingsForm({ user }: SettingsFormProps) {
             <button
               type="submit"
               disabled={isProfileSaving}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-500 disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               {isProfileSaving ? 'Saving Changes...' : 'Save Profile Changes'}
@@ -234,15 +388,13 @@ export default function SettingsForm({ user }: SettingsFormProps) {
 
       {/* 2. Password & Security Card */}
       <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-900/5 overflow-hidden">
-        <div className="border-b border-gray-100 px-6 py-4 bg-gray-50/50 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-amber-50 text-amber-600 rounded-lg">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold text-gray-900">Security & Password</h2>
-              <p className="text-xs text-gray-500">Ensure your account uses a secure password with at least 8 characters.</p>
-            </div>
+        <div className="border-b border-gray-100 px-6 py-4 bg-gray-50/50 flex items-center gap-3">
+          <div className="p-2 bg-amber-50 text-amber-600 rounded-lg">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Security & Password</h2>
+            <p className="text-xs text-gray-500">Ensure your account uses a secure password with at least 8 characters.</p>
           </div>
         </div>
 
@@ -272,13 +424,12 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                 required
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="Enter current password"
-                className="w-full rounded-md border border-gray-300 pr-10 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-md border border-gray-300 pr-10 px-3 py-2 text-sm text-gray-900"
               />
               <button
                 type="button"
                 onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400"
               >
                 {showCurrentPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -297,13 +448,12 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="At least 8 characters"
-                  className="w-full rounded-md border border-gray-300 pr-10 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  className="w-full rounded-md border border-gray-300 pr-10 px-3 py-2 text-sm text-gray-900"
                 />
                 <button
                   type="button"
                   onClick={() => setShowNewPassword(!showNewPassword)}
-                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600"
+                  className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400"
                 >
                   {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -320,8 +470,7 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Re-enter new password"
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-900"
               />
             </div>
           </div>
@@ -330,7 +479,7 @@ export default function SettingsForm({ user }: SettingsFormProps) {
             <button
               type="submit"
               disabled={isPasswordSaving}
-              className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900 disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 disabled:opacity-50"
             >
               <Key className="w-4 h-4" />
               {isPasswordSaving ? 'Updating Password...' : 'Update Password'}
@@ -359,7 +508,6 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                 <StatusBadge status={user.status} />
               </dd>
             </div>
-
             <div>
               <dt className="text-xs font-medium text-gray-500 uppercase tracking-wider">Admin Roles</dt>
               <dd className="mt-1.5 flex flex-wrap gap-1.5">
@@ -377,7 +525,6 @@ export default function SettingsForm({ user }: SettingsFormProps) {
                 )}
               </dd>
             </div>
-
             <div>
               <dt className="text-xs font-medium text-gray-500 uppercase tracking-wider">Admin ID</dt>
               <dd className="mt-1.5 text-xs font-mono text-gray-700 break-all">{user.id}</dd>

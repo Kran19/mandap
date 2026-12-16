@@ -10,6 +10,7 @@ import '../../features/auth/application/bootstrap_coordinator.dart';
 import '../../features/auth/domain/models/auth_state.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/register_screen.dart';
+import '../../features/auth/presentation/forgot_password_screen.dart';
 
 import '../../features/auth/presentation/verify_email_screen.dart';
 import '../../features/auth/presentation/verify_mobile_screen.dart';
@@ -57,13 +58,14 @@ class AppRouter {
       redirect: (BuildContext context, GoRouterState state) {
         final current = coordinator.current;
         final path = state.uri.path;
+        debugPrint('DEBUG ROUTER: path=$path, authState=${current.authState}, destination=${current.destination}');
         
         // 1. Initializing state -> show splash
         if (current.authState == AppAuthState.initializing || current.destination == AppDestination.loading) {
           return '/';
         }
 
-        final isPublicRoute = path == '/login' || path == '/register';
+        final isPublicRoute = path == '/login' || path == '/register' || path == '/forgot-password';
         final isOnboardingRoute = path == '/verify-email' || 
                                   path == '/verify-mobile' || 
                                   path == '/verify-identity' || 
@@ -86,12 +88,16 @@ class AppRouter {
         if (current.authState == AppAuthState.authenticated) {
           // Force correct onboarding screen if they are on the wrong one
           if (isOnboardingRoute) {
+            // Always allow accessing /billing/trial directly for testing/plan switching
+            if (path == '/billing/trial') {
+              return null;
+            }
             final expectedPath = switch (current.destination) {
                AppDestination.verifyEmail => '/verify-email',
                AppDestination.verifyMobile => '/verify-mobile',
                AppDestination.verifyIdentity => '/verify-identity',
                AppDestination.authorizeBilling => '/billing/trial',
-               AppDestination.projects => '/editor',
+               AppDestination.projects => '/modules',
                AppDestination.blocked => '/blocked',
                _ => '/',
             };
@@ -100,11 +106,19 @@ class AppRouter {
             }
           }
           // If trying to access protected App routes, Enforce Entitlement Guard
-          final isAppRoute = path.startsWith('/projects') || path.startsWith('/editor') || path.startsWith('/component-wizard');
+          final isAppRoute = path == '/modules' ||
+                             path.startsWith('/modules') ||
+                             path.startsWith('/projects') ||
+                             path.startsWith('/editor') ||
+                             path.startsWith('/component-wizard') ||
+                             path.startsWith('/pole-calculator') ||
+                             path.startsWith('/stage-calculator') ||
+                             path.startsWith('/flooring-calculator') ||
+                             path.startsWith('/truss-boundary');
 
           if (current.destination != AppDestination.projects && isAppRoute) {
              // Block application access until onboarding/entitlement is complete
-             return '/onboarding-redirect';
+             return '/billing/trial';
           }
 
           // Let them go to the specific redirect handler if they need to be routed
@@ -147,6 +161,10 @@ class AppRouter {
         GoRoute(
           path: '/register',
           builder: (context, state) => const RegisterScreen(),
+        ),
+        GoRoute(
+          path: '/forgot-password',
+          builder: (context, state) => const ForgotPasswordScreen(),
         ),
         // --- Verification Routes ---
         GoRoute(

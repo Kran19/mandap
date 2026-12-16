@@ -7,13 +7,16 @@ import { DataTable } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { deletePlanAction } from './[id]/actions';
 
-export function PlansClientTable({ initialData, search }: { initialData: PaginatedResponse<Plan>, search: string }) {
+export function PlansClientTable({ initialData, search }: { initialData: PaginatedResponse<Plan>; search: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  
+
   const [searchInput, setSearchInput] = useState(search);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
 
   const createQueryString = useCallback(
     (name: string, value: string) => {
@@ -22,7 +25,7 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
       else params.delete(name);
       return params.toString();
     },
-    [searchParams]
+    [searchParams],
   );
 
   const handleSearch = (e: React.FormEvent) => {
@@ -34,21 +37,72 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
     router.push(pathname + '?' + createQueryString('page', page.toString()));
   };
 
+  const handleDelete = async (plan: Plan) => {
+    if (!window.confirm(`Delete or archive plan "${plan.name}"?`)) return;
+    setDeletingId(plan.id);
+    setMsg(null);
+    const res = await deletePlanAction(plan.id);
+    if (res?.error) {
+      setMsg(res.error);
+    } else {
+      router.refresh();
+    }
+    setDeletingId(null);
+  };
+
   const columns = [
     {
       header: 'Name',
       cell: (plan: Plan) => (
-        <div className="font-medium text-gray-900">
-          <Link href={`/admin/plans/${plan.id}`} className="hover:underline text-blue-600">
+        <div>
+          <Link href={`/admin/plans/${plan.id}`} className="font-medium text-blue-600 hover:underline">
             {plan.name}
           </Link>
+          {plan.description && <div className="text-xs text-gray-500">{plan.description}</div>}
         </div>
       ),
     },
     { header: 'Slug', accessorKey: 'slug' as keyof Plan },
-    { 
-      header: 'Monthly Price', 
-      cell: (plan: Plan) => plan.monthlyPrice ? `${plan.currency} ${plan.monthlyPrice}` : '-'
+    {
+      header: 'Monthly Price',
+      cell: (plan: Plan) => (
+        <div className="text-sm">
+          <span className="font-semibold text-gray-900">
+            {plan.currency} {plan.monthlyPrice}
+          </span>
+          {plan.monthlyCompareAtPrice && (
+            <span className="ml-2 text-xs text-gray-400 line-through">
+              {plan.currency} {plan.monthlyCompareAtPrice}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      header: 'Yearly Price',
+      cell: (plan: Plan) => (
+        <div className="text-sm">
+          <span className="font-semibold text-gray-900">
+            {plan.currency} {plan.yearlyPrice}
+          </span>
+          {plan.yearlyCompareAtPrice && (
+            <span className="ml-2 text-xs text-gray-400 line-through">
+              {plan.currency} {plan.yearlyCompareAtPrice}
+            </span>
+          )}
+          {plan.yearlyBadgeText && (
+            <span className="ml-2 inline-flex rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+              {plan.yearlyBadgeText}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      header: 'Trial Days',
+      cell: (plan: Plan) => (
+        <span className="text-sm text-gray-700">{plan.trialDays ? `${plan.trialDays}d` : 'Global Default'}</span>
+      ),
     },
     {
       header: 'Status',
@@ -57,15 +111,26 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
     {
       header: 'Actions',
       cell: (plan: Plan) => (
-        <Link href={`/admin/plans/${plan.id}`} className="text-sm text-blue-600 hover:text-blue-900">
-          Edit
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link href={`/admin/plans/${plan.id}`} className="text-sm font-medium text-blue-600 hover:text-blue-900">
+            Edit Pricing
+          </Link>
+          <button
+            type="button"
+            onClick={() => handleDelete(plan)}
+            disabled={deletingId === plan.id}
+            className="text-sm font-medium text-red-600 hover:text-red-900 disabled:opacity-50"
+          >
+            {deletingId === plan.id ? '...' : 'Archive'}
+          </button>
+        </div>
       ),
-    }
+    },
   ];
 
   return (
     <div className="space-y-4">
+      {msg && <div className="rounded-md bg-red-50 p-3 text-sm text-red-700">{msg}</div>}
       <form onSubmit={handleSearch} className="flex gap-2 max-w-sm">
         <div className="relative flex-1">
           <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
@@ -93,7 +158,7 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
         rowKey={(row) => row.id}
-        emptyMessage={search ? "No plans found matching your search." : "No plans found."}
+        emptyMessage={search ? 'No plans found matching your search.' : 'No plans found.'}
       />
     </div>
   );

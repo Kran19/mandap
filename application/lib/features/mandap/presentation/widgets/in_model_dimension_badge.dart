@@ -35,16 +35,16 @@ class InModelDimensionBadge extends StatelessWidget {
         onTap: () async {
           final params = await CreateTrussDialog.show(
             context,
-            initialLength: lenVal > 0 ? lenVal.toDouble() : 100.0,
             initialWidth: widthVal > 0 ? widthVal.toDouble() : 100.0,
+            initialLength: lenVal > 0 ? lenVal.toDouble() : 100.0,
             initialTrussSize: controller.standardTrussPieceSize > 0 ? controller.standardTrussPieceSize : 30.0,
             initialCalculationUnitSize: controller.trussCalculationUnitSize > 0 ? controller.trussCalculationUnitSize : 10.0,
           );
           if (params == null) return;
 
           controller.reconfigureTrussDimensions(
-            plotLength: params.plotLength,
             plotWidth: params.plotWidth,
+            plotLength: params.plotLength,
             trussSize: params.trussSize,
             poleHeight: 20.0,
             includeTowers: true,

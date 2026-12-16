@@ -1,10 +1,11 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, Get, UseGuards } from '@nestjs/common';
+import { Controller, Post, Body, HttpCode, HttpStatus, Get, Query, UseGuards } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshDto } from './dto/refresh.dto.js';
 import { VerifyEmailDto, SendOtpDto, VerifyOtpDto, VerifyIdentityDto } from './dto/verification.dto.js';
 import { VerifyLoginOtpDto } from './dto/verify-otp.dto.js';
+import { ForgotPasswordSendOtpDto, ForgotPasswordResetDto, CheckPhoneDto } from './dto/forgot-password.dto.js';
 import { UseInterceptors, UploadedFile, ParseFilePipe, MaxFileSizeValidator, FileTypeValidator } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 // @ts-ignore
@@ -44,6 +45,29 @@ export class AuthController {
     return this.authService.verifyLoginOtp(dto.challengeId, dto.otp);
   }
 
+  @Get('check-phone')
+  checkPhoneGet(@Query('phone') phone: string) {
+    return this.authService.checkPhone(phone);
+  }
+
+  @Post('check-phone')
+  @HttpCode(HttpStatus.OK)
+  checkPhonePost(@Body() dto: CheckPhoneDto) {
+    return this.authService.checkPhone(dto.phone);
+  }
+
+  @Post('forgot-password/send-otp')
+  @HttpCode(HttpStatus.OK)
+  forgotPasswordSendOtp(@Body() dto: ForgotPasswordSendOtpDto) {
+    return this.authService.forgotPasswordSendOtp(dto.phone);
+  }
+
+  @Post('forgot-password/reset')
+  @HttpCode(HttpStatus.OK)
+  forgotPasswordReset(@Body() dto: ForgotPasswordResetDto) {
+    return this.authService.forgotPasswordReset(dto.challengeId, dto.otp, dto.newPassword);
+  }
+
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   refresh(@Body() dto: RefreshDto) {
@@ -68,8 +92,11 @@ export class AuthController {
     return {
       id: user.id,
       email: user.email ?? '',
+      phone: user.phone ?? '',
       firstName: user.firstName ?? '',
       lastName: user.lastName ?? '',
+      gender: user.gender ?? null,
+      aadhaarNumber: user.aadhaarNumber ?? null,
       status: user.status,
       emailVerified: user.email ? (user.emailVerifiedAt != null) : true,
       mobileVerified: user.mobileVerifiedAt != null,

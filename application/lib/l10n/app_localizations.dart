@@ -840,6 +840,12 @@ abstract class AppLocalizations {
   /// **'Full Name (optional)'**
   String get fullNameOptional;
 
+  /// No description provided for @fullNameRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Full Name *'**
+  String get fullNameRequired;
+
   /// No description provided for @emailOptional.
   ///
   /// In en, this message translates to:

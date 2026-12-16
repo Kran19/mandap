@@ -377,6 +377,9 @@ class AppLocalizationsGu extends AppLocalizations {
   String get fullNameOptional => 'પૂરું નામ (વૈકલ્પિક)';
 
   @override
+  String get fullNameRequired => 'Full Name *';
+
+  @override
   String get emailOptional => 'ઇમેઇલ (વૈકલ્પિક)';
 
   @override

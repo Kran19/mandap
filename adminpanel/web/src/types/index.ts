@@ -22,15 +22,71 @@ export interface ApiError {
   details?: any;
 }
 
+export interface UserSubscriptionSummary {
+  subscriptionId: string | null;
+  organizationId: string | null;
+  organizationName: string | null;
+  planId: string | null;
+  planName: string | null;
+  subscriptionStatus: string;
+  isFreeTrial: boolean;
+  applicationAccess: boolean;
+  remainingDays: number;
+  totalTrialDays: number;
+  currentPeriodStart: string | null;
+  currentPeriodEnd: string | null;
+}
+
 export interface User {
   id: string;
-  email: string;
+  email: string | null;
   firstName: string | null;
   lastName: string | null;
   phone: string | null;
+  gender?: string | null;
+  aadhaarNumber?: string | null;
+  aadhaarFrontUrl?: string | null;
+  aadhaarBackUrl?: string | null;
+  emailVerifiedAt?: string | null;
+  mobileVerifiedAt?: string | null;
+  identityVerifiedAt?: string | null;
   status: UserStatus;
   createdAt: string;
-  updatedAt: string;
+  updatedAt?: string | null;
+  lastLoginAt?: string | null;
+  subscription?: UserSubscriptionSummary;
+  organizations?: Array<{
+    membershipId: string;
+    role: MembershipRole;
+    joinedAt: string;
+    organization: {
+      id: string;
+      name: string;
+      slug: string;
+      status: OrganizationStatus;
+      memberCount: number;
+      projectCount: number;
+    };
+  }>;
+  projects?: Project[];
+  orders?: AdminOrderRow[];
+  payments?: AdminPaymentRow[];
+  verificationLogs?: VerificationLog[];
+  trialClaims?: Array<{
+    id: string;
+    status: string;
+    startedAt?: string | null;
+    endsAt?: string | null;
+    plan?: { id: string; name: string; slug: string } | null;
+  }>;
+  subscriptionEvents?: Array<{
+    id: string;
+    eventType: string;
+    previousStatus: string | null;
+    newStatus: string | null;
+    metadata?: any;
+    createdAt: string;
+  }>;
 }
 
 export interface Organization {
@@ -40,6 +96,20 @@ export interface Organization {
   status: OrganizationStatus;
   createdAt: string;
   updatedAt: string;
+  memberCount?: number;
+  projectCount?: number;
+  _count?: { members: number; projects: number };
+  members?: Array<{
+    id: string;
+    role: MembershipRole;
+    user?: Partial<User>;
+  }>;
+  subscriptions?: Array<{
+    id: string;
+    status: string;
+    currentPeriodEnd?: string | null;
+    plan?: { id: string; name: string } | null;
+  }>;
 }
 
 export interface OrganizationMember {
@@ -88,12 +158,52 @@ export interface Plan {
   description: string | null;
   monthlyPrice: string;
   yearlyPrice: string;
+  monthlyCompareAtPrice?: string | null;
+  yearlyCompareAtPrice?: string | null;
+  yearlyBadgeText?: string | null;
+  trialDays?: number | null;
+  monthlyProviderPlanId?: string | null;
+  yearlyProviderPlanId?: string | null;
   currency: string;
   status: string;
   features?: PlanFeature[];
   limits?: PlanLimit[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AppSettings {
+  id: string;
+  defaultFreeTrialDays: number;
+  supportEmail: string;
+  trialBannerEnabled: boolean;
+  trialBannerTitle: string;
+  updatedAt?: string;
+}
+
+export interface DashboardStats {
+  defaultFreeTrialDays: number;
+  usersTotal: number;
+  orgsTotal: number;
+  projectsTotal: number;
+  activeTrials: number;
+  expiringSoon: number;
+  activePaidSubscriptions: number;
+  expiredUsers: number;
+  totalRevenue: number;
+  paidOrdersCount: number;
+  pendingOrdersCount: number;
+  smsCount: number;
+  verifiedCount: number;
+  recentUsers: Array<{
+    id: string;
+    firstName: string | null;
+    lastName: string | null;
+    phone: string | null;
+    email: string | null;
+    status: UserStatus;
+    createdAt: string;
+  }>;
 }
 
 export interface Project {
@@ -115,31 +225,29 @@ export interface Project {
 export interface FeatureFlag {
   id: string;
   key: string;
-  type: 'BOOLEAN' | 'STRING' | 'NUMBER' | 'JSON';
-  value: string | null;
   description: string | null;
-  isEnabled: boolean;
+  enabled: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface AuditLog {
   id: string;
+  adminId?: string | null;
   actorUserId: string | null;
   action: string;
-  targetResource: string;
-  targetResourceId: string | null;
+  resourceType: string;
+  resourceId: string | null;
   organizationId: string | null;
-  previousState: any | null;
-  newState: any | null;
+  before: any | null;
+  after: any | null;
   metadata: any | null;
   ipAddress: string | null;
   userAgent: string | null;
   createdAt: string;
-  actorUser?: Partial<User>;
+  actorUser?: Partial<User> | null;
 }
 
-// Current User Context
 export interface CurrentAdminUser {
   id: string;
   email: string;
@@ -150,13 +258,65 @@ export interface CurrentAdminUser {
   roles: AdminRoleModel[];
 }
 
+export interface AdminOrderRow {
+  id: string;
+  organizationId: string;
+  userId: string | null;
+  orderNumber: string;
+  status: string;
+  currency: string;
+  subtotal: string;
+  discountAmount: string;
+  taxAmount: string;
+  totalAmount: string;
+  provider: string | null;
+  providerOrderId: string | null;
+  createdAt: string;
+  organization?: Partial<Organization> | null;
+  user?: Partial<User> | null;
+  items?: Array<{ id: string; description: string; quantity: number; unitAmount: string; totalAmount: string }>;
+  payments?: Array<{ id: string; status: string; providerPaymentId?: string | null }>;
+}
+
+export interface AdminPaymentRow {
+  id: string;
+  organizationId: string;
+  orderId: string;
+  provider: string;
+  providerPaymentId: string | null;
+  providerOrderId: string | null;
+  amount: string;
+  currency: string;
+  status: string;
+  paymentMethod: string | null;
+  paidAt: string | null;
+  failureCode: string | null;
+  failureMessage: string | null;
+  createdAt: string;
+  organization?: Partial<Organization> | null;
+  order?: Partial<AdminOrderRow> | null;
+  refunds?: Array<{ id: string; amount: string; status: string }>;
+}
+
+export interface AdminRefundRow {
+  id: string;
+  paymentId: string;
+  providerRefundId: string | null;
+  amount: string;
+  currency: string;
+  status: string;
+  reason: string | null;
+  createdAt: string;
+  payment?: AdminPaymentRow | null;
+}
+
 export type VerificationChannel = 'SMS' | 'EMAIL';
 export type VerificationPurpose = 'REGISTRATION' | 'LOGIN' | 'PASSWORD_RESET';
 export type VerificationStatus = 'PENDING' | 'VERIFIED' | 'FAILED' | 'EXPIRED';
 
 export interface VerificationLog {
   id: string;
-  userId: string | null;
+  userId?: string | null;
   identifier: string;
   channel: VerificationChannel;
   purpose: VerificationPurpose;
@@ -164,7 +324,7 @@ export interface VerificationLog {
   attempts: number;
   gatewayMsgId: string | null;
   gatewayStatus: string | null;
-  metadata: any | null;
+  metadata?: any | null;
   expiresAt: string;
   verifiedAt: string | null;
   createdAt: string;
@@ -191,9 +351,5 @@ export interface VerificationLogsStats {
 export interface VerificationLogsResponse {
   data: VerificationLog[];
   stats: VerificationLogsStats;
-  meta: {
-    total: number;
-    page: number;
-    limit: number;
-  };
+  meta: Pagination;
 }

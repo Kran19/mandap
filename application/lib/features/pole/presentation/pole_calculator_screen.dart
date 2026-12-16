@@ -784,7 +784,10 @@ class _PoleCalculatorScreenContentState extends State<_PoleCalculatorScreenConte
             tooltip: l10n?.pen ?? 'Pen / Draw',
             padding: const EdgeInsets.all(6),
             constraints: const BoxConstraints(),
-            onPressed: () => setState(() => _activeTool = 'pencil'),
+            onPressed: () {
+              setState(() => _activeTool = 'pencil');
+              _handleEditDimensions(context, controller);
+            },
           ),
           const SizedBox(height: 5),
           const Divider(height: 1, indent: 2, endIndent: 2, color: Color(0xFF334155)),

@@ -5,6 +5,8 @@ import 'l10n/app_localizations.dart';
 
 import 'core/router/app_router.dart';
 import 'core/localization/locale_notifier.dart';
+import 'core/theme/theme_notifier.dart';
+import 'core/theme/theme_notifier.dart';
 import 'features/auth/application/bootstrap_coordinator.dart';
 import 'features/auth/infrastructure/auth_repository.dart';
 import 'features/billing/infrastructure/billing_repository.dart';
@@ -14,11 +16,8 @@ import 'features/projects/infrastructure/project_version_repository.dart';
 
 import 'package:flutter/foundation.dart';
 
-// API URL - Automatically points to localhost:3001 when running in Chrome Web, and remote server on mobile
+// API URL - Uses configured API_BASE_URL or defaults to live remote server
 String get apiBaseUrl {
-  if (kIsWeb) {
-    return 'http://localhost:3001/api/v1';
-  }
   return const String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'https://mandapbuilder.vardaansmartsolutions.com/api/v1',
@@ -75,16 +74,29 @@ class MandapApp extends StatelessWidget {
         ChangeNotifierProvider<LocaleNotifier>(
           create: (_) => LocaleNotifier(),
         ),
+        ChangeNotifierProvider<ThemeNotifier>(
+          create: (_) => ThemeNotifier(),
+        ),
       ],
       child: Builder(
         builder: (context) {
           final coordinator = context.read<BootstrapCoordinator>();
           final router = AppRouter.createRouter(coordinator);
+          final themeNotifier = context.watch<ThemeNotifier>();
           
           return MaterialApp.router(
             title: 'Mandap Builder',
             debugShowCheckedModeBanner: false,
+            themeMode: themeNotifier.themeMode,
             theme: ThemeData(
+              brightness: Brightness.light,
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: const Color(0xFFE5C07B),
+                brightness: Brightness.light,
+              ),
+              useMaterial3: true,
+            ),
+            darkTheme: ThemeData(
               brightness: Brightness.dark,
               colorScheme: ColorScheme.fromSeed(
                 seedColor: const Color(0xFF0F172A),

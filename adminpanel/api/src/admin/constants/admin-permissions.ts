@@ -18,8 +18,11 @@ export enum AdminPermissions {
   FEATURE_FLAGS_WRITE = 'ADMIN_FEATURE_FLAGS_WRITE',
   USAGE_READ = 'ADMIN_USAGE_READ',
   SUBSCRIPTIONS_READ = 'subscriptions.read',
+  SUBSCRIPTIONS_WRITE = 'subscriptions.write',
   ORDERS_READ = 'orders.read',
   PAYMENTS_READ = 'payments.read',
   REFUNDS_READ = 'refunds.read',
   REFUNDS_CREATE = 'refunds.create',
+  SETTINGS_READ = 'ADMIN_SETTINGS_READ',
+  SETTINGS_WRITE = 'ADMIN_SETTINGS_WRITE',
 }

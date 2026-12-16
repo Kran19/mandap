@@ -334,4 +334,63 @@ export class AuthService {
     });
     return { success: true, identityReference };
   }
+
+  // --- Password Reset & Phone Check ---
+
+  async checkPhone(phone: string) {
+    if (!phone) return { registered: false };
+    const cleanPhone = normalizePhone(phone);
+    const user = await this.prisma.user.findUnique({ where: { phone: cleanPhone } });
+    return { registered: !!user };
+  }
+
+  async forgotPasswordSendOtp(phone: string) {
+    const cleanPhone = normalizePhone(phone);
+    const user = await this.prisma.user.findUnique({ where: { phone: cleanPhone } });
+    if (!user) {
+      throw new BadRequestException('No account found with this phone number.');
+    }
+    if (user.status !== UserStatus.ACTIVE) {
+      throw new BadRequestException('Account is not active. Please contact support.');
+    }
+
+    const challengeId = await this.otpService.generateAndSendOtp(
+      user.id,
+      cleanPhone,
+      user.firstName || 'Candidate',
+      VerificationPurpose.PASSWORD_RESET,
+    );
+
+    return {
+      success: true,
+      challengeId,
+      phone: cleanPhone,
+      message: 'OTP sent to your registered phone number.',
+    };
+  }
+
+  async forgotPasswordReset(challengeId: string, otp: string, newPassword: string) {
+    if (!newPassword || newPassword.length < 8) {
+      throw new BadRequestException('Password must be at least 8 characters long.');
+    }
+
+    const userId = await this.otpService.verifyOtp(challengeId, otp);
+    const passwordHash = await argon2.hash(newPassword);
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
+
+    // Invalidate old sessions
+    await this.prisma.refreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+
+    return {
+      success: true,
+      message: 'Password reset successfully. You can now login with your new password.',
+    };
+  }
 }

@@ -90,17 +90,20 @@ export default function RoleForm({ initialData, allPermissions }: RoleFormProps)
       <div className="border-t pt-6">
         <h3 className="text-lg font-medium text-gray-900 mb-4">Permissions</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {allPermissions.map((perm) => (
-            <label key={perm} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={selectedPermissions.includes(perm)}
-                onChange={() => togglePermission(perm)}
-                className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-              />
-              <span className="text-sm text-gray-700">{perm}</span>
-            </label>
-          ))}
+          {allPermissions.map((perm) => {
+            const action = typeof perm === 'string' ? perm : perm.action;
+            return (
+              <label key={action} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={selectedPermissions.includes(action)}
+                  onChange={() => togglePermission(action)}
+                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span className="text-sm font-mono text-gray-700">{action}</span>
+              </label>
+            );
+          })}
         </div>
       </div>
 

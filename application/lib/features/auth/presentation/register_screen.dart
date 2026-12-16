@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
+import '../domain/models/auth_state.dart';
 import '../infrastructure/auth_repository.dart';
 import '../application/bootstrap_coordinator.dart';
 import '../../../core/theme/app_theme.dart';
@@ -27,7 +29,6 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _otpController = TextEditingController();
 
@@ -43,15 +44,74 @@ class _RegisterScreenState extends State<RegisterScreen> {
   int _resendCountdown = 60;
   bool _isResending = false;
 
+  // Instant Phone Check State
+  Timer? _phoneCheckDebounce;
+  bool _isCheckingPhone = false;
+  String? _phoneRegisteredError;
+  String? _lastCheckedPhone;
+
+  @override
+  void initState() {
+    super.initState();
+    _phoneController.addListener(_onPhoneChanged);
+  }
+
   @override
   void dispose() {
+    _phoneController.removeListener(_onPhoneChanged);
+    _phoneCheckDebounce?.cancel();
     _resendTimer?.cancel();
     _nameController.dispose();
     _phoneController.dispose();
-    _emailController.dispose();
     _passwordController.dispose();
     _otpController.dispose();
     super.dispose();
+  }
+
+  void _onPhoneChanged() {
+    final raw = _phoneController.text.trim();
+    if (raw.length == 10) {
+      if (raw == _lastCheckedPhone) return;
+      _phoneCheckDebounce?.cancel();
+      _phoneCheckDebounce = Timer(const Duration(milliseconds: 300), () {
+        _checkPhoneInstant(raw);
+      });
+    } else {
+      _phoneCheckDebounce?.cancel();
+      if (_phoneRegisteredError != null) {
+        setState(() {
+          _phoneRegisteredError = null;
+          _lastCheckedPhone = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _checkPhoneInstant(String phone) async {
+    if (!mounted) return;
+    setState(() {
+      _isCheckingPhone = true;
+      _phoneRegisteredError = null;
+    });
+
+    final authRepo = context.read<AuthRepository>();
+    String normalizedPhone = phone;
+    if (!phone.startsWith('+') && phone.length == 10) {
+      normalizedPhone = '+91$phone';
+    }
+
+    final isReg = await authRepo.isPhoneRegistered(normalizedPhone);
+    if (!mounted) return;
+
+    setState(() {
+      _isCheckingPhone = false;
+      _lastCheckedPhone = phone;
+      if (isReg) {
+        _phoneRegisteredError = 'This phone number is already registered.';
+      } else {
+        _phoneRegisteredError = null;
+      }
+    });
   }
 
   void _startResendTimer() {
@@ -124,10 +184,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (error == null) {
       _resendTimer?.cancel();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('force_show_trial_popup', true);
+      } catch (_) {}
       final coordinator = context.read<BootstrapCoordinator>();
       await coordinator.bootstrap();
       if (mounted) {
         setState(() => _isLoading = false);
+        if (coordinator.current.destination == AppDestination.authorizeBilling) {
+          context.go('/billing/trial');
+        } else if (coordinator.current.destination == AppDestination.projects) {
+          await LanguageSelectorDialog.show(context);
+          if (mounted) {
+            context.go('/modules');
+          }
+        }
       }
     } else {
       setState(() {
@@ -139,11 +211,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _handleRegister() async {
     if (_isLoading) return;
+    final name = _nameController.text.trim();
     final phone = _phoneController.text.trim();
     final password = _passwordController.text;
 
+    if (name.isEmpty) {
+      setState(() => _errorMessage = 'Full name is required.');
+      return;
+    }
     if (phone.isEmpty) {
       setState(() => _errorMessage = 'Phone number is required.');
+      return;
+    }
+    if (phone.length != 10) {
+      setState(() => _errorMessage = 'Please enter a valid 10-digit phone number.');
+      return;
+    }
+    if (_phoneRegisteredError != null) {
+      setState(() => _errorMessage = _phoneRegisteredError);
+      return;
+    }
+    if (_isCheckingPhone) {
+      setState(() => _errorMessage = 'Checking phone number...');
       return;
     }
     if (password.length < 8) {
@@ -158,8 +247,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final authRepo = context.read<AuthRepository>();
 
-    final name = _nameController.text.trim();
-    final parts = name.isNotEmpty ? name.split(RegExp(r'\s+')) : <String>[];
+    final parts = name.split(RegExp(r'\s+'));
     final firstName = parts.isNotEmpty ? parts[0] : null;
     final lastName = parts.length > 1 ? parts.sublist(1).join(' ') : null;
 
@@ -172,7 +260,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final result = await authRepo.register(
       phone: normalizedPhone,
       password: password,
-      email: _emailController.text.trim().isEmpty ? null : _emailController.text.trim(),
       firstName: firstName,
       lastName: lastName,
       gender: _selectedGender,
@@ -181,6 +268,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (!mounted) return;
 
     if (result.success) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_name', name);
+        await prefs.setString('user_phone', normalizedPhone);
+      } catch (_) {}
       if (result.challengeId != null) {
         setState(() {
           _isLoading = false;
@@ -234,47 +326,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Align(
-                        alignment: Alignment.topRight,
-                        child: InkWell(
-                          onTap: () => LanguageSelectorDialog.show(context),
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.94),
-                              borderRadius: BorderRadius.circular(16),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.08),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  context.watch<LocaleNotifier>().currentLanguage.flag,
-                                  style: const TextStyle(fontSize: 13),
-                                ),
-                                const SizedBox(width: 5),
-                                Text(
-                                  context.watch<LocaleNotifier>().currentLanguage.nativeName,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF1E293B),
-                                  ),
-                                ),
-                                const Icon(Icons.arrow_drop_down_rounded, size: 16, color: Color(0xFF64748B)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
                       if (_otpStep)
                         _buildOtpStep(context)
                       else if (_registrationComplete)
@@ -312,7 +363,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
               ],
             ),
-            child: const Icon(Icons.mark_email_read_outlined, size: 36, color: Color(0xFF2563EB)),
+            child: const Icon(Icons.sms_outlined, size: 36, color: Color(0xFF2563EB)),
           ),
         ),
         const SizedBox(height: 18),
@@ -334,7 +385,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          'We sent a 6-digit verification code to\n${_phoneController.text}${_emailController.text.isNotEmpty ? ' and ${_emailController.text}' : ''}',
+          'We sent a 6-digit verification code to\n${_phoneController.text}',
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
@@ -367,48 +418,65 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         const SizedBox(height: 18),
 
-        // 60-Second Resend Countdown Timer
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (_resendCountdown > 0) ...[
-              const Icon(Icons.timer_outlined, size: 16, color: Color(0xFF64748B)),
-              const SizedBox(width: 6),
-              Text(
-                'Resend code in 00:${_resendCountdown.toString().padLeft(2, '0')}',
-                style: const TextStyle(
-                  color: Color(0xFF475569),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+        // 60-Second Resend Countdown Timer (Frosted capsule for 100% visibility)
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
                 ),
-              ),
-            ] else ...[
-              const Text(
-                "Didn't receive code? ",
-                style: TextStyle(
-                  color: Color(0xFF475569),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              InkWell(
-                onTap: _isResending ? null : _handleResendRegistrationOtp,
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Text(
-                    _isResending ? 'Sending...' : 'Resend OTP',
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_resendCountdown > 0) ...[
+                  const Icon(Icons.timer_outlined, size: 16, color: Color(0xFF1E293B)),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Resend code in 00:${_resendCountdown.toString().padLeft(2, '0')}',
                     style: const TextStyle(
-                      color: Color(0xFF2563EB),
+                      color: Color(0xFF1E293B),
                       fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.underline,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-              ),
-            ],
-          ],
+                ] else ...[
+                  const Text(
+                    "Didn't receive code? ",
+                    style: TextStyle(
+                      color: Color(0xFF1E293B),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  InkWell(
+                    onTap: _isResending ? null : _handleResendRegistrationOtp,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: Text(
+                        _isResending ? 'Sending...' : 'Resend OTP',
+                        style: const TextStyle(
+                          color: Color(0xFF2563EB),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 20),
         PremiumAuthButton(
@@ -526,9 +594,38 @@ class _RegisterScreenState extends State<RegisterScreen> {
         if (_errorMessage != null) _buildErrorBox(_errorMessage!),
 
         PremiumAuthTextField(
+          controller: _nameController,
+          labelText: l10n?.fullNameRequired ?? 'Full Name *',
+          prefixIcon: Icons.person_outline,
+          keyboardType: TextInputType.name,
+          fillColor: Colors.white,
+          borderRadius: 16,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        PremiumAuthTextField(
           controller: _phoneController,
           labelText: l10n?.phoneNumberRequired ?? 'Phone Number *',
           prefixIcon: Icons.phone_outlined,
+          suffixIcon: _isCheckingPhone
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2563EB)),
+                  ),
+                )
+              : (_phoneRegisteredError != null
+                  ? const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 20)
+                  : null),
           keyboardType: TextInputType.phone,
           maxLength: 10,
           fillColor: Colors.white,
@@ -543,45 +640,53 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ],
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         ),
+        if (_phoneRegisteredError != null) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFCA5A5)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.info_outline, size: 16, color: Color(0xFFDC2626)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: RichText(
+                    text: TextSpan(
+                      style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12.5, fontWeight: FontWeight.w500),
+                      children: [
+                        const TextSpan(text: 'This number is already registered! '),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: GestureDetector(
+                            onTap: () => context.go('/login'),
+                            child: const Text(
+                              'Sign In here',
+                              style: TextStyle(
+                                color: Color(0xFF2563EB),
+                                fontWeight: FontWeight.bold,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         PremiumAuthTextField(
           controller: _passwordController,
           labelText: l10n?.passwordRequired ?? 'Password *',
           prefixIcon: Icons.lock_outline,
           obscureText: true,
-          fillColor: Colors.white,
-          borderRadius: 16,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 12,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        PremiumAuthTextField(
-          controller: _nameController,
-          labelText: l10n?.fullNameOptional ?? 'Full Name (optional)',
-          prefixIcon: Icons.person_outline,
-          fillColor: Colors.white,
-          borderRadius: 16,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 12,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        PremiumAuthTextField(
-          controller: _emailController,
-          labelText: l10n?.emailOptional ?? 'Email (optional)',
-          prefixIcon: Icons.email_outlined,
-          keyboardType: TextInputType.emailAddress,
           fillColor: Colors.white,
           borderRadius: 16,
           contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

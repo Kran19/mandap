@@ -7,11 +7,11 @@ import { DataTable } from '@/components/tables/DataTable';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 
-export function FeatureFlagsClientTable({ initialData, search }: { initialData: PaginatedResponse<FeatureFlag>, search: string }) {
+export function FeatureFlagsClientTable({ initialData, search }: { initialData: PaginatedResponse<FeatureFlag>; search: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  
+
   const [searchInput, setSearchInput] = useState(search);
 
   const createQueryString = useCallback(
@@ -21,7 +21,7 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
       else params.delete(name);
       return params.toString();
     },
-    [searchParams]
+    [searchParams],
   );
 
   const handleSearch = (e: React.FormEvent) => {
@@ -37,27 +37,38 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
     {
       header: 'Key',
       cell: (flag: FeatureFlag) => (
-        <div className="font-medium text-gray-900">
+        <div className="font-mono font-medium text-gray-900">
           <Link href={`/admin/feature-flags/${flag.id}`} className="hover:underline text-blue-600">
             {flag.key}
           </Link>
         </div>
       ),
     },
-    { header: 'Type', accessorKey: 'type' as keyof FeatureFlag },
-    { 
-      header: 'Is Enabled', 
-      cell: (flag: FeatureFlag) => (
-        <span className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-medium ${
-          flag.isEnabled ? 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20' : 'bg-gray-50 text-gray-600 ring-1 ring-inset ring-gray-500/10'
-        }`}>
-          {flag.isEnabled ? 'Yes' : 'No'}
-        </span>
-      )
+    {
+      header: 'Description',
+      cell: (flag: FeatureFlag) => <span className="text-sm text-gray-600">{flag.description || '-'}</span>,
     },
     {
-      header: 'Value',
-      cell: (flag: FeatureFlag) => flag.value || '-',
+      header: 'Status',
+      cell: (flag: FeatureFlag) => (
+        <span
+          className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-medium ${
+            flag.enabled
+              ? 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20'
+              : 'bg-gray-50 text-gray-600 ring-1 ring-inset ring-gray-500/10'
+          }`}
+        >
+          {flag.enabled ? 'Enabled' : 'Disabled'}
+        </span>
+      ),
+    },
+    {
+      header: 'Updated (IST)',
+      cell: (flag: FeatureFlag) => (
+        <span className="text-xs text-gray-500" suppressHydrationWarning>
+          {new Date(flag.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+        </span>
+      ),
     },
     {
       header: 'Actions',
@@ -66,7 +77,7 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
           Edit
         </Link>
       ),
-    }
+    },
   ];
 
   return (
@@ -98,7 +109,7 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
         rowKey={(row) => row.id}
-        emptyMessage={search ? "No feature flags found matching your search." : "No feature flags found."}
+        emptyMessage={search ? 'No flags found matching your search.' : 'No feature flags found.'}
       />
     </div>
   );

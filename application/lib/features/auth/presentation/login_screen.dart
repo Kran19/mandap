@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../domain/models/auth_state.dart';
 import '../infrastructure/auth_repository.dart';
 import '../application/bootstrap_coordinator.dart';
 import '../../../core/theme/app_theme.dart';
@@ -145,6 +147,17 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     } else if (result.success) {
       final coordinator = context.read<BootstrapCoordinator>();
       await coordinator.bootstrap();
+      if (mounted) {
+        setState(() => _isLoading = false);
+        if (coordinator.current.destination == AppDestination.authorizeBilling) {
+          context.go('/billing/trial');
+        } else if (coordinator.current.destination == AppDestination.projects) {
+          await LanguageSelectorDialog.show(context);
+          if (mounted) {
+            context.go('/modules');
+          }
+        }
+      }
     } else {
       setState(() {
         _isLoading = false;
@@ -172,10 +185,22 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
 
     if (error == null) {
       _resendTimer?.cancel();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('force_show_trial_popup', true);
+      } catch (_) {}
       final coordinator = context.read<BootstrapCoordinator>();
       await coordinator.bootstrap();
       if (mounted) {
         setState(() => _isLoading = false);
+        if (coordinator.current.destination == AppDestination.authorizeBilling) {
+          context.go('/billing/trial');
+        } else if (coordinator.current.destination == AppDestination.projects) {
+          await LanguageSelectorDialog.show(context);
+          if (mounted) {
+            context.go('/modules');
+          }
+        }
       }
     } else {
       setState(() {
@@ -232,47 +257,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // Language Selector in top right
-                        Align(
-                          alignment: Alignment.topRight,
-                          child: InkWell(
-                            onTap: () => LanguageSelectorDialog.show(context),
-                            borderRadius: BorderRadius.circular(16),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.94),
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.08),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    context.watch<LocaleNotifier>().currentLanguage.flag,
-                                    style: const TextStyle(fontSize: 13),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    context.watch<LocaleNotifier>().currentLanguage.nativeName,
-                                    style: const TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                  const Icon(Icons.arrow_drop_down_rounded, size: 16, color: Color(0xFF64748B)),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
                         // Top Header: Create Your Structure
                         _buildTopHeader(),
                         const SizedBox(height: 12),
@@ -458,7 +442,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: () {},
+            onPressed: () => context.push('/forgot-password'),
             style: TextButton.styleFrom(
               foregroundColor: const Color(0xFF2563EB),
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -610,48 +594,65 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
         ),
         const SizedBox(height: 18),
 
-        // 60-Second Resend Countdown Timer
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (_resendCountdown > 0) ...[
-              const Icon(Icons.timer_outlined, size: 16, color: Color(0xFF64748B)),
-              const SizedBox(width: 6),
-              Text(
-                'Resend code in 00:${_resendCountdown.toString().padLeft(2, '0')}',
-                style: const TextStyle(
-                  color: Color(0xFF475569),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+        // 60-Second Resend Countdown Timer (Frosted capsule for 100% visibility)
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  blurRadius: 10,
+                  offset: const Offset(0, 2),
                 ),
-              ),
-            ] else ...[
-              const Text(
-                "Didn't receive code? ",
-                style: TextStyle(
-                  color: Color(0xFF475569),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              InkWell(
-                onTap: _isResending ? null : _handleResendOtp,
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                  child: Text(
-                    _isResending ? 'Sending...' : 'Resend OTP',
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_resendCountdown > 0) ...[
+                  const Icon(Icons.timer_outlined, size: 16, color: Color(0xFF1E293B)),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Resend code in 00:${_resendCountdown.toString().padLeft(2, '0')}',
                     style: const TextStyle(
-                      color: Color(0xFF2563EB),
+                      color: Color(0xFF1E293B),
                       fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      decoration: TextDecoration.underline,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-              ),
-            ],
-          ],
+                ] else ...[
+                  const Text(
+                    "Didn't receive code? ",
+                    style: TextStyle(
+                      color: Color(0xFF1E293B),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  InkWell(
+                    onTap: _isResending ? null : _handleResendOtp,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: Text(
+                        _isResending ? 'Sending...' : 'Resend OTP',
+                        style: const TextStyle(
+                          color: Color(0xFF2563EB),
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 18),
         PremiumAuthButton(

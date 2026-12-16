@@ -59,9 +59,15 @@ export class AdminPlansService {
           name: dto.name,
           slug: dto.slug,
           description: dto.description,
-          monthlyPrice: dto.monthlyPrice as any,
-          yearlyPrice: dto.yearlyPrice as any,
-          currency: dto.currency || 'USD',
+          monthlyPrice: (dto.monthlyPrice ?? 0) as any,
+          yearlyPrice: (dto.yearlyPrice ?? 0) as any,
+          monthlyCompareAtPrice: dto.monthlyCompareAtPrice !== undefined ? (dto.monthlyCompareAtPrice as any) : null,
+          yearlyCompareAtPrice: dto.yearlyCompareAtPrice !== undefined ? (dto.yearlyCompareAtPrice as any) : null,
+          yearlyBadgeText: dto.yearlyBadgeText ?? 'BEST VALUE',
+          trialDays: dto.trialDays ?? null,
+          monthlyProviderPlanId: dto.monthlyProviderPlanId || null,
+          yearlyProviderPlanId: dto.yearlyProviderPlanId || null,
+          currency: dto.currency || 'INR',
           status: dto.status || 'ACTIVE',
           features: dto.features ? {
             create: dto.features,
@@ -88,6 +94,12 @@ export class AdminPlansService {
       if (dto.description !== undefined) updateData.description = dto.description;
       if (dto.monthlyPrice !== undefined) updateData.monthlyPrice = dto.monthlyPrice as any;
       if (dto.yearlyPrice !== undefined) updateData.yearlyPrice = dto.yearlyPrice as any;
+      if (dto.monthlyCompareAtPrice !== undefined) updateData.monthlyCompareAtPrice = dto.monthlyCompareAtPrice as any;
+      if (dto.yearlyCompareAtPrice !== undefined) updateData.yearlyCompareAtPrice = dto.yearlyCompareAtPrice as any;
+      if (dto.yearlyBadgeText !== undefined) updateData.yearlyBadgeText = dto.yearlyBadgeText;
+      if (dto.trialDays !== undefined) updateData.trialDays = dto.trialDays;
+      if (dto.monthlyProviderPlanId !== undefined) updateData.monthlyProviderPlanId = dto.monthlyProviderPlanId || null;
+      if (dto.yearlyProviderPlanId !== undefined) updateData.yearlyProviderPlanId = dto.yearlyProviderPlanId || null;
       if (dto.currency !== undefined) updateData.currency = dto.currency;
       if (dto.status !== undefined) updateData.status = dto.status;
 
@@ -110,5 +122,29 @@ export class AdminPlansService {
       await this.auditService.log(actorId, 'PLAN_UPDATED', 'Plan', plan.id, null, plan, updated, tx);
       return updated;
     });
+  }
+
+  async deletePlan(actorId: string, planId: string) {
+    const plan = await this.prisma.plan.findUnique({
+      where: { id: planId },
+      include: { _count: { select: { subscriptions: true, trialClaims: true, trialSetups: true } } },
+    });
+    if (!plan) throw new NotFoundException('Plan not found');
+
+    const hasReferences =
+      plan._count.subscriptions > 0 || plan._count.trialClaims > 0 || plan._count.trialSetups > 0;
+
+    if (hasReferences) {
+      const archived = await this.prisma.plan.update({
+        where: { id: planId },
+        data: { status: 'ARCHIVED' },
+      });
+      await this.auditService.log(actorId, 'PLAN_ARCHIVED', 'Plan', plan.id, null, plan, archived);
+      return { success: true, archived: true, plan: archived };
+    }
+
+    await this.prisma.plan.delete({ where: { id: planId } });
+    await this.auditService.log(actorId, 'PLAN_DELETED', 'Plan', plan.id, null, plan, null);
+    return { success: true, deleted: true, id: plan.id };
   }
 }

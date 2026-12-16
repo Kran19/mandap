@@ -8,5 +8,9 @@ export class AdminUsageQueryDto extends PaginationDto {
 
   @IsOptional()
   @IsString()
+  metric?: string;
+
+  @IsOptional()
+  @IsString()
   metricName?: string;
 }

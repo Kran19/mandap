@@ -16,7 +16,7 @@ export default async function AuditLogDetailPage({
 }) {
   const resolvedParams = await params;
   const id = resolvedParams.id;
-  
+
   let auditLog: AuditLog | null = null;
   let errorMsg = null;
 
@@ -26,9 +26,9 @@ export default async function AuditLogDetailPage({
     if (error.status === 404) {
       notFound();
     } else if (error.status === 403) {
-      errorMsg = "You do not have permission to view this audit log.";
+      errorMsg = 'You do not have permission to view this audit log.';
     } else {
-      errorMsg = error.message || "Failed to load audit log.";
+      errorMsg = error.message || 'Failed to load audit log.';
     }
   }
 
@@ -45,6 +45,8 @@ export default async function AuditLogDetailPage({
 
   if (!auditLog) return null;
 
+  const actorId = auditLog.actorUserId || auditLog.adminId;
+
   return (
     <div className="space-y-6 max-w-4xl">
       <div className="flex items-center gap-4">
@@ -59,46 +61,59 @@ export default async function AuditLogDetailPage({
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-8">
             <div className="sm:col-span-1">
               <dt className="text-sm font-medium text-gray-500">ID</dt>
-              <dd className="mt-1 text-sm text-gray-900">{auditLog.id}</dd>
+              <dd className="mt-1 text-xs font-mono text-gray-900">{auditLog.id}</dd>
             </div>
             <div className="sm:col-span-1">
               <dt className="text-sm font-medium text-gray-500">Action</dt>
-              <dd className="mt-1 text-sm text-gray-900 font-mono bg-gray-100 p-1 rounded inline-block">{auditLog.action}</dd>
+              <dd className="mt-1 text-sm text-gray-900 font-mono bg-gray-100 p-1 rounded inline-block">
+                {auditLog.action}
+              </dd>
             </div>
             <div className="sm:col-span-1">
               <dt className="text-sm font-medium text-gray-500">Actor User</dt>
               <dd className="mt-1 text-sm text-gray-900">
-                {auditLog.actorUser ? (
-                  <Link href={`/admin/users/${auditLog.actorUserId}`} className="text-blue-600 hover:underline">
-                    {auditLog.actorUser.firstName} {auditLog.actorUser.lastName} ({auditLog.actorUser.email})
+                {auditLog.actorUser && actorId ? (
+                  <Link href={`/admin/users/${actorId}`} className="text-blue-600 hover:underline">
+                    {[auditLog.actorUser.firstName, auditLog.actorUser.lastName].filter(Boolean).join(' ')}{' '}
+                    ({auditLog.actorUser.phone || auditLog.actorUser.email})
                   </Link>
                 ) : (
-                  auditLog.actorUserId || 'System'
+                  actorId || 'System'
                 )}
               </dd>
             </div>
             <div className="sm:col-span-1">
-              <dt className="text-sm font-medium text-gray-500">Timestamp</dt>
-              <dd className="mt-1 text-sm text-gray-900" suppressHydrationWarning>{new Date(auditLog.createdAt).toLocaleString()}</dd>
+              <dt className="text-sm font-medium text-gray-500">Timestamp (IST)</dt>
+              <dd className="mt-1 text-sm text-gray-900" suppressHydrationWarning>
+                {new Date(auditLog.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+              </dd>
             </div>
             <div className="sm:col-span-1">
-              <dt className="text-sm font-medium text-gray-500">Target Resource</dt>
-              <dd className="mt-1 text-sm text-gray-900">{auditLog.targetResource}</dd>
+              <dt className="text-sm font-medium text-gray-500">Resource Type</dt>
+              <dd className="mt-1 text-sm text-gray-900">{auditLog.resourceType || '-'}</dd>
             </div>
             <div className="sm:col-span-1">
-              <dt className="text-sm font-medium text-gray-500">Target Resource ID</dt>
-              <dd className="mt-1 text-sm text-gray-900 font-mono text-xs">{auditLog.targetResourceId || '-'}</dd>
+              <dt className="text-sm font-medium text-gray-500">Resource ID</dt>
+              <dd className="mt-1 text-sm text-gray-900 font-mono text-xs">{auditLog.resourceId || '-'}</dd>
             </div>
+            {auditLog.metadata && (
+              <div className="sm:col-span-2">
+                <dt className="text-sm font-medium text-gray-500">Metadata</dt>
+                <dd className="mt-1 text-xs text-gray-900 bg-gray-50 p-4 rounded-md overflow-x-auto">
+                  <pre>{JSON.stringify(auditLog.metadata, null, 2)}</pre>
+                </dd>
+              </div>
+            )}
             <div className="sm:col-span-2">
-              <dt className="text-sm font-medium text-gray-500">Previous State</dt>
-              <dd className="mt-1 text-sm text-gray-900 bg-gray-50 p-4 rounded-md overflow-x-auto">
-                <pre>{auditLog.previousState ? JSON.stringify(auditLog.previousState, null, 2) : 'None'}</pre>
+              <dt className="text-sm font-medium text-gray-500">Before</dt>
+              <dd className="mt-1 text-xs text-gray-900 bg-gray-50 p-4 rounded-md overflow-x-auto">
+                <pre>{auditLog.before ? JSON.stringify(auditLog.before, null, 2) : 'None'}</pre>
               </dd>
             </div>
             <div className="sm:col-span-2">
-              <dt className="text-sm font-medium text-gray-500">New State</dt>
-              <dd className="mt-1 text-sm text-gray-900 bg-gray-50 p-4 rounded-md overflow-x-auto">
-                <pre>{auditLog.newState ? JSON.stringify(auditLog.newState, null, 2) : 'None'}</pre>
+              <dt className="text-sm font-medium text-gray-500">After</dt>
+              <dd className="mt-1 text-xs text-gray-900 bg-gray-50 p-4 rounded-md overflow-x-auto">
+                <pre>{auditLog.after ? JSON.stringify(auditLog.after, null, 2) : 'None'}</pre>
               </dd>
             </div>
           </dl>

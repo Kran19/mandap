@@ -377,6 +377,9 @@ class AppLocalizationsMr extends AppLocalizations {
   String get fullNameOptional => 'पूर्ण नाव (पर्यायी)';
 
   @override
+  String get fullNameRequired => 'Full Name *';
+
+  @override
   String get emailOptional => 'ईमेल (पर्यायी)';
 
   @override

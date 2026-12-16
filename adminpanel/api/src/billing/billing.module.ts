@@ -17,11 +17,21 @@ import { TrialEligibilityService } from './services/trial-eligibility.service.js
 
 import { TrialController } from './controllers/trial.controller.js';
 import { PlansController } from './controllers/plans.controller.js';
+import { BillingConfigController } from './controllers/billing-config.controller.js';
+import { AppSettingsService } from './services/app-settings.service.js';
 
 @Module({
   imports: [ConfigModule, PrismaModule],
-  controllers: [CheckoutController, WebhooksController, TrialController, PlansController, EntitlementController],
+  controllers: [
+    CheckoutController,
+    WebhooksController,
+    TrialController,
+    PlansController,
+    BillingConfigController,
+    EntitlementController,
+  ],
   providers: [
+    AppSettingsService,
     PlansService,
     SubscriptionsService,
     OrdersService,
@@ -36,6 +46,17 @@ import { PlansController } from './controllers/plans.controller.js';
       useClass: RazorpayProvider,
     },
   ],
-  exports: [PlansService, SubscriptionsService, OrdersService, PaymentsService, RefundsService, WebhooksService, EntitlementService, TrialEligibilityService, 'PAYMENT_PROVIDER'],
+  exports: [
+    AppSettingsService,
+    PlansService,
+    SubscriptionsService,
+    OrdersService,
+    PaymentsService,
+    RefundsService,
+    WebhooksService,
+    EntitlementService,
+    TrialEligibilityService,
+    'PAYMENT_PROVIDER',
+  ],
 })
 export class BillingModule {}

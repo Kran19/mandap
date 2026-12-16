@@ -67,6 +67,7 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
   late TextEditingController _plotSizeController;
   late TextEditingController _trussSizeController;
   late TextEditingController _calcSizeController;
+  final FocusNode _plotFocusNode = FocusNode();
   final FocusNode _trussFocusNode = FocusNode();
   final FocusNode _calcFocusNode = FocusNode();
 
@@ -77,9 +78,9 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
   @override
   void initState() {
     super.initState();
-    final lenStr = widget.initialLength.toStringAsFixed(0);
     final widthStr = widget.initialWidth.toStringAsFixed(0);
-    _plotSizeController = TextEditingController(text: '$lenStr / $widthStr');
+    final lenStr = widget.initialLength.toStringAsFixed(0);
+    _plotSizeController = TextEditingController(text: '$widthStr / $lenStr');
     
     final tsStr = widget.initialTrussSize % 1 == 0
         ? widget.initialTrussSize.toInt().toString()
@@ -107,13 +108,13 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
       final savedCalcSize = prefs.getDouble('truss_last_calc_size');
 
       if (savedLength != null && savedWidth != null && savedLength > 0 && savedWidth > 0 && mounted) {
-        final lenStr = savedLength.toStringAsFixed(0);
         final widthStr = savedWidth.toStringAsFixed(0);
+        final lenStr = savedLength.toStringAsFixed(0);
         final sizeVal = savedTrussSize ?? widget.initialTrussSize;
         final tsStr = sizeVal % 1 == 0 ? sizeVal.toInt().toString() : sizeVal.toStringAsFixed(1);
         
         setState(() {
-          _plotSizeController.text = '$lenStr / $widthStr';
+          _plotSizeController.text = '$widthStr / $lenStr';
           _trussSizeController.text = tsStr;
           _isCustomSelected = !_standardTrussOptions.any((opt) => (opt - sizeVal).abs() < 0.01);
           if (savedCalcSize != null && savedCalcSize > 0) {
@@ -130,13 +131,39 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
     _plotSizeController.dispose();
     _trussSizeController.dispose();
     _calcSizeController.dispose();
+    _plotFocusNode.dispose();
     _trussFocusNode.dispose();
     _calcFocusNode.dispose();
     super.dispose();
   }
 
+  void _insertPlotSlash() {
+    final value = _plotSizeController.value;
+    final text = value.text;
+    final selection = value.selection;
+    final start = selection.isValid && selection.start >= 0 ? selection.start : text.length;
+    final end = selection.isValid && selection.end >= 0 ? selection.end : text.length;
+
+    final before = text.substring(0, start);
+    final after = text.substring(end);
+    final leadingSpace = before.isNotEmpty && !before.endsWith(' ') && !before.endsWith('/') ? ' ' : '';
+    final trailingSpace = after.startsWith(' ') ? '' : ' ';
+    final inserted = '$leadingSpace/$trailingSpace';
+
+    final newText = '$before$inserted$after';
+    final newOffset = before.length + inserted.length;
+    _plotSizeController.value = TextEditingValue(
+      text: newText,
+      selection: TextSelection.collapsed(offset: newOffset),
+    );
+    setState(() => _errorMessage = null);
+    if (!_plotFocusNode.hasFocus) {
+      _plotFocusNode.requestFocus();
+    }
+  }
+
   /// Parses inputs formatted as "100 / 100", "100 x 100", "100*100", "100, 100", or "100".
-  ({double length, double width})? _parsePlotSize(String raw) {
+  ({double width, double length})? _parsePlotSize(String raw) {
     final clean = raw.trim().toLowerCase();
     if (clean.isEmpty) return null;
 
@@ -144,13 +171,13 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
     if (parts.length == 1) {
       final val = double.tryParse(parts[0]);
       if (val != null && val.isFinite && val > 0) {
-        return (length: val, width: val);
+        return (width: val, length: val);
       }
     } else if (parts.length >= 2) {
-      final len = double.tryParse(parts[0]);
-      final wid = double.tryParse(parts[1]);
-      if (len != null && wid != null && len.isFinite && wid.isFinite && len > 0 && wid > 0) {
-        return (length: len, width: wid);
+      final wid = double.tryParse(parts[0]);
+      final len = double.tryParse(parts[1]);
+      if (wid != null && len != null && wid.isFinite && len.isFinite && wid > 0 && len > 0) {
+        return (width: wid, length: len);
       }
     }
     return null;
@@ -205,8 +232,8 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
     // Persist user-entered values immediately
     try {
       SharedPreferences.getInstance().then((prefs) {
-        prefs.setDouble('truss_last_length', plotSize.length);
         prefs.setDouble('truss_last_width', plotSize.width);
+        prefs.setDouble('truss_last_length', plotSize.length);
         prefs.setDouble('truss_last_size', trussSize);
         prefs.setDouble('truss_last_calc_size', calcSize);
       });
@@ -303,10 +330,46 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
 
                 // Section 1: Combined PLOT SIZE Box (Length / Width)
                 _buildInputField(
-                  label: l10n?.plotSizeLengthWidth ?? 'PLOT SIZE (Length / Width)',
+                  label: l10n?.plotSizeLengthWidth ?? 'PLOT SIZE (Width / Length)',
                   hint: '100 / 100 ft',
                   controller: _plotSizeController,
+                  focusNode: _plotFocusNode,
                   icon: Icons.aspect_ratio_rounded,
+                  keyboardType: TextInputType.text,
+                  suffixIcon: Center(
+                    widthFactor: 1.0,
+                    heightFactor: 1.0,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Tooltip(
+                        message: 'Insert /',
+                        child: Material(
+                          color: AppColors.trussLight,
+                          borderRadius: BorderRadius.circular(8),
+                          child: InkWell(
+                            onTap: _insertPlotSlash,
+                            canRequestFocus: false,
+                            borderRadius: BorderRadius.circular(8),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: AppColors.trussSoft),
+                              ),
+                              child: const Text(
+                                '/',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.trussPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
 
                 const SizedBox(height: 18),
@@ -466,6 +529,8 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
     required IconData icon,
     FocusNode? focusNode,
     String? suffix,
+    TextInputType keyboardType = const TextInputType.numberWithOptions(decimal: true),
+    Widget? suffixIcon,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -483,7 +548,7 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
         TextField(
           controller: controller,
           focusNode: focusNode,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          keyboardType: keyboardType,
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.primaryText),
           decoration: InputDecoration(
             isDense: true,
@@ -495,6 +560,8 @@ class _CreateTrussDialogState extends State<CreateTrussDialog> {
             prefixIcon: Icon(icon, color: AppColors.trussPrimary, size: 20),
             suffixText: suffix,
             suffixStyle: const TextStyle(color: AppColors.secondaryText, fontSize: 13, fontWeight: FontWeight.bold),
+            suffixIcon: suffixIcon,
+            suffixIconConstraints: suffixIcon != null ? const BoxConstraints(minWidth: 0, minHeight: 0) : null,
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: AppColors.inputBorder),

@@ -1,19 +1,61 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { PaginatedResponse } from '@/types';
+import { SubscriptionsClientTable, AdminSubscriptionRow } from './client-table';
 
 export const metadata: Metadata = {
   title: 'Subscriptions | Admin Panel',
 };
 
-export default async function SubscriptionsPage() {
+export default async function SubscriptionsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ page?: string; search?: string; status?: string }>;
+}) {
+  const params = await searchParams;
+  const page = parseInt(params.page || '1', 10);
+  const search = params.search || '';
+  const status = params.status || '';
+
+  let response: PaginatedResponse<AdminSubscriptionRow> | null = null;
+  let errorMsg = null;
+
+  try {
+    const query = new URLSearchParams();
+    query.set('page', page.toString());
+    query.set('limit', '20');
+    if (search) query.set('search', search);
+    if (status) query.set('status', status);
+
+    response = await fetchApi<PaginatedResponse<AdminSubscriptionRow>>(
+      `/api/v1/admin/subscriptions?${query.toString()}`,
+    );
+  } catch (error: any) {
+    if (error.status === 403) {
+      errorMsg = 'You do not have permission to view subscriptions.';
+    } else {
+      errorMsg = error.message || 'Failed to load subscriptions.';
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-gray-900">Subscriptions</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Subscriptions & Trials</h1>
+          <p className="text-sm text-gray-500 mt-1">
+            View recorded subscriptions and adjust days, expiry dates, or status. Users on their initial complimentary trial also appear on the Users page.
+          </p>
+        </div>
       </div>
-      <div className="bg-white p-6 rounded-lg shadow text-gray-500">
-        Subscriptions data table implementation placeholder.
-      </div>
+
+      {errorMsg ? (
+        <div className="rounded-md bg-red-50 p-4">
+          <p className="text-sm text-red-800">{errorMsg}</p>
+        </div>
+      ) : (
+        <SubscriptionsClientTable initialData={response!} search={search} selectedStatus={status} />
+      )}
     </div>
   );
 }

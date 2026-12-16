@@ -131,6 +131,7 @@
   "password": "Password",
   "passwordRequired": "Password *",
   "fullNameOptional": "Full Name (optional)",
+  "fullNameRequired": "Full Name *",
   "emailOptional": "Email (optional)",
   "forgotPassword": "Forgot password?",
   "continueButton": "Continue",

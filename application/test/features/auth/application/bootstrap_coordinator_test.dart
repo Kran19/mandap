@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mandap/features/auth/application/bootstrap_coordinator.dart';
 import 'package:mandap/features/auth/domain/models/auth_state.dart';
@@ -12,11 +13,13 @@ class MockAuthRepository extends Mock implements AuthRepository {}
 class MockBillingRepository extends Mock implements BillingRepository {}
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late MockAuthRepository mockAuthRepository;
   late MockBillingRepository mockBillingRepository;
   late BootstrapCoordinator coordinator;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     mockAuthRepository = MockAuthRepository();
     mockBillingRepository = MockBillingRepository();
     coordinator = BootstrapCoordinator(
@@ -98,5 +101,56 @@ void main() {
     expect(coordinator.current.authState, AppAuthState.authenticated);
     expect(coordinator.current.onboardingState, OnboardingState.complete);
     expect(coordinator.current.destination, AppDestination.projects);
+  });
+
+  test('grants 15-day fallback trial when legacy server returns null subscriptionStatus', () async {
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
+      id: 'legacy_u1',
+      email: 'legacy@test.com',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_legacy',
+    ));
+    when(() => mockBillingRepository.getEntitlement('org_legacy')).thenAnswer((_) async => const EntitlementResult(
+      applicationAccess: false,
+      subscriptionStatus: null,
+      reason: 'No valid subscription found',
+    ));
+
+    await coordinator.bootstrap();
+
+    expect(coordinator.current.destination, AppDestination.projects);
+    expect(coordinator.isFreeTrial, isTrue);
+    expect(coordinator.remainingFreeDays, equals(15));
+    expect(coordinator.totalTrialDays, equals(15));
+  });
+
+  test('blocks user when server explicitly returns EXPIRED', () async {
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
+      id: 'exp_u1',
+      email: 'exp@test.com',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_exp',
+    ));
+    when(() => mockBillingRepository.getEntitlement('org_exp')).thenAnswer((_) async => const EntitlementResult(
+      applicationAccess: false,
+      subscriptionStatus: 'EXPIRED',
+      remainingTrialDays: 0,
+      totalTrialDays: 15,
+      reason: 'TRIAL_EXPIRED',
+    ));
+
+    await coordinator.bootstrap();
+
+    expect(coordinator.current.destination, AppDestination.authorizeBilling);
+    expect(coordinator.isFreeTrial, isFalse);
+    expect(coordinator.remainingFreeDays, equals(0));
   });
 }

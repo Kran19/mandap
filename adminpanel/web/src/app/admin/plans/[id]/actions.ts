@@ -17,13 +17,26 @@ export async function savePlan(id: string | null, data: any) {
         body: JSON.stringify(data),
       });
     }
-    
+
     revalidatePath('/admin/plans');
+    revalidatePath('/admin');
     return { success: true };
   } catch (error: any) {
     if (error.status === 403) {
       return { error: 'You do not have permission to modify plans.' };
     }
     return { error: error.message || 'Failed to save plan.' };
+  }
+}
+
+export async function deletePlanAction(id: string) {
+  try {
+    const res = await fetchApi(`/api/v1/admin/plans/${id}`, {
+      method: 'DELETE',
+    });
+    revalidatePath('/admin/plans');
+    return { success: true, data: res };
+  } catch (error: any) {
+    return { error: error.message || 'Failed to delete plan.' };
   }
 }

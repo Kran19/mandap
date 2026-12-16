@@ -8,6 +8,7 @@ import type { PaymentProvider } from '../providers/payment-provider.interface.js
 import * as crypto from 'crypto';
 
 import { SubscriptionsService } from '../services/subscriptions.service.js';
+import { AppSettingsService } from '../services/app-settings.service.js';
 
 @Controller('billing/trial')
 @UseGuards(JwtAuthGuard)
@@ -18,6 +19,7 @@ export class TrialController {
     private readonly trialEligibility: TrialEligibilityService,
     private readonly prisma: PrismaService,
     private readonly subscriptionsService: SubscriptionsService,
+    private readonly appSettingsService: AppSettingsService,
     @Inject('PAYMENT_PROVIDER') private readonly paymentProvider: PaymentProvider,
   ) {}
 
@@ -100,14 +102,17 @@ export class TrialController {
       throw new BadRequestException('Invalid plan');
     }
 
-    // 5. Create Pending TrialSetup
-    // We create a short-lived TrialSetup
+    // 5. Create Pending TrialSetup using configured trial duration
+    const defaultTrialDays = await this.appSettingsService.getDefaultFreeTrialDays();
+    const effectiveTrialDays =
+      plan.trialDays && plan.trialDays > 0 ? plan.trialDays : defaultTrialDays;
+
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 1); // 1 hour for checkout
 
-    // Razorpay subscription starts in 7 days
+    // Razorpay subscription starts after configured free trial days
     const trialStartAt = new Date();
-    trialStartAt.setDate(trialStartAt.getDate() + 7);
+    trialStartAt.setDate(trialStartAt.getDate() + effectiveTrialDays);
 
     let providerSubscription;
     const providerPlanId = plan.monthlyProviderPlanId || 'plan_mock_monthly';
@@ -161,7 +166,7 @@ export class TrialController {
       });
 
       // Automatically activate trial for mock/staging plans
-      await this.subscriptionsService.establishTrial(tx, providerSubscription.id);
+      await this.subscriptionsService.establishTrial(tx, providerSubscription.id, effectiveTrialDays);
 
       return body;
     });

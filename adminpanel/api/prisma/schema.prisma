@@ -164,14 +164,18 @@ model OrganizationMember {
 }
 
 model Plan {
-  id                    String  @id @default(uuid())
+  id                    String   @id @default(uuid())
   name                  String
-  slug                  String  @unique
+  slug                  String   @unique
   description           String?
-  monthlyPrice          Decimal @db.Decimal(12, 2)
-  yearlyPrice           Decimal @db.Decimal(12, 2)
-  currency              String  @default("INR")
-  status                String  @default("ACTIVE")
+  monthlyPrice          Decimal  @db.Decimal(12, 2)
+  yearlyPrice           Decimal  @db.Decimal(12, 2)
+  monthlyCompareAtPrice Decimal? @db.Decimal(12, 2)
+  yearlyCompareAtPrice  Decimal? @db.Decimal(12, 2)
+  yearlyBadgeText       String?  @default("BEST VALUE")
+  trialDays             Int?
+  currency              String   @default("INR")
+  status                String   @default("ACTIVE")
   monthlyProviderPlanId String?
   yearlyProviderPlanId  String?
 
@@ -183,6 +187,15 @@ model Plan {
   subscriptions Subscription[]
   trialSetups   TrialSetup[]
   trialClaims   TrialClaim[]
+}
+
+model AppSetting {
+  id                   String   @id @default("default")
+  defaultFreeTrialDays Int      @default(15)
+  supportEmail         String   @default("support@mandapbuilder.com")
+  trialBannerEnabled   Boolean  @default(true)
+  trialBannerTitle     String   @default("Free Trial Active")
+  updatedAt            DateTime @updatedAt
 }
 
 model PlanFeature {

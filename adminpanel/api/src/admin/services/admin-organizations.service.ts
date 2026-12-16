@@ -30,9 +30,14 @@ export class AdminOrganizationsService {
       throw new ForbiddenException('Actor is not an active administrator.');
     }
 
-    const hasPermission = adminMembership.role.permissions.some(
-      (p) => p.action === AdminPermissions.ORGANIZATIONS_READ
-    );
+    const hasPermission =
+      adminMembership.role.name === 'SUPER_ADMIN' ||
+      adminMembership.role.permissions.some(
+        (p) =>
+          p.action === AdminPermissions.ORGANIZATIONS_READ ||
+          p.action === '*' ||
+          p.action === 'ALL',
+      );
 
     if (!hasPermission) {
       throw new ForbiddenException('Actor lacks explicit administrative permission to read organizations.');
@@ -88,6 +93,19 @@ export class AdminOrganizationsService {
           slug: true,
           status: true,
           createdAt: true,
+          _count: { select: { members: true, projects: true } },
+          members: {
+            orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
+            take: 1,
+            include: {
+              user: { select: { id: true, firstName: true, lastName: true, phone: true, email: true } },
+            },
+          },
+          subscriptions: {
+            orderBy: { updatedAt: 'desc' },
+            take: 1,
+            include: { plan: { select: { id: true, name: true } } },
+          },
         },
       }),
       this.prisma.organization.count({ where }),

@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
-import { CurrentAdminUser } from '@/types';
+import { AppSettings, CurrentAdminUser } from '@/types';
 import SettingsForm from './SettingsForm';
 
 export const metadata: Metadata = {
@@ -9,20 +9,26 @@ export const metadata: Metadata = {
 
 export default async function SettingsPage() {
   let user: CurrentAdminUser | null = null;
+  let appSettings: AppSettings | null = null;
   let errorMsg: string | null = null;
 
   try {
-    user = await fetchApi<CurrentAdminUser>('/api/v1/admin/me');
+    const [meRes, settingsRes] = await Promise.all([
+      fetchApi<CurrentAdminUser>('/api/v1/admin/me'),
+      fetchApi<AppSettings>('/api/v1/admin/settings').catch(() => null),
+    ]);
+    user = meRes;
+    appSettings = settingsRes;
   } catch (error: any) {
-    errorMsg = error.message || 'Failed to load user settings.';
+    errorMsg = error.message || 'Failed to load settings.';
   }
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Account Settings</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Platform & Account Settings</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Manage your account credentials, email, phone number, and security preferences.
+          Configure global free trial duration, support email, and your administrator account credentials.
         </p>
       </div>
 
@@ -31,7 +37,7 @@ export default async function SettingsPage() {
           <p className="text-sm text-red-800">{errorMsg}</p>
         </div>
       ) : user ? (
-        <SettingsForm user={user} />
+        <SettingsForm user={user} initialAppSettings={appSettings} />
       ) : null}
     </div>
   );

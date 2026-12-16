@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mandap/features/flooring/presentation/flooring_calculator_screen.dart';
 import 'package:mandap/features/flooring/presentation/widgets/create_flooring_dialog.dart';
 
@@ -190,6 +191,17 @@ void main() {
 
       // Verify dimensions swapped to 60/100 ft
       expect(find.textContaining('60/100 ft'), findsOneWidget);
+    });
+
+    testWidgets('Left tool rail Pencil button opens CreateFlooringDialog', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(createFlooringTestSurface(length: 80.0, width: 40.0));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Edit Flooring Dimensions'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CreateFlooringDialog), findsOneWidget);
     });
   });
 }

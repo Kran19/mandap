@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { AdminPermissionGuard, RequireAdminPermission } from '../../auth/guards/admin-permission.guard.js';
 import { AdminPermissions } from '../constants/admin-permissions.js';
@@ -33,5 +33,11 @@ export class AdminPlansController {
   @RequireAdminPermission(AdminPermissions.PLANS_WRITE)
   updatePlan(@CurrentUser() actor: any, @Param('id') id: string, @Body() dto: AdminUpdatePlanDto) {
     return this.plansService.updatePlan(actor.id, id, dto);
+  }
+
+  @Delete(':id')
+  @RequireAdminPermission(AdminPermissions.PLANS_WRITE)
+  deletePlan(@CurrentUser() actor: any, @Param('id') id: string) {
+    return this.plansService.deletePlan(actor.id, id);
   }
 }

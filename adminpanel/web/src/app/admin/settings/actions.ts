@@ -15,6 +15,13 @@ export interface ChangePasswordInput {
   newPassword: string;
 }
 
+export interface UpdateAppSettingsInput {
+  defaultFreeTrialDays?: number;
+  supportEmail?: string;
+  trialBannerEnabled?: boolean;
+  trialBannerTitle?: string;
+}
+
 export async function updateAdminProfile(data: UpdateProfileInput) {
   try {
     const updated = await fetchApi('/api/v1/admin/me/profile', {
@@ -44,6 +51,25 @@ export async function changeAdminPassword(data: ChangePasswordInput) {
   } catch (error: any) {
     return {
       error: error.message || 'Failed to change password.',
+    };
+  }
+}
+
+export async function updateGlobalAppSettings(data: UpdateAppSettingsInput) {
+  try {
+    const updated = await fetchApi('/api/v1/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/settings');
+    revalidatePath('/admin/users');
+    revalidatePath('/admin/subscriptions');
+    return { success: true, settings: updated };
+  } catch (error: any) {
+    return {
+      error: error.message || 'Failed to update global settings.',
     };
   }
 }

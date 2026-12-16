@@ -7,11 +7,12 @@ export class AdminUsageService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findAll(actorId: string, query: AdminUsageQueryDto) {
-    const { page, limit, organizationId, metricName, skip } = query;
+    const { page = 1, limit = 20, organizationId, metric, metricName, skip } = query;
 
     const where: any = {};
     if (organizationId) where.organizationId = organizationId;
-    if (metricName) where.metricName = metricName;
+    const filterMetric = metric || metricName;
+    if (filterMetric) where.metric = filterMetric;
 
     const [data, total] = await Promise.all([
       this.prisma.usageMetric.findMany({
@@ -19,6 +20,9 @@ export class AdminUsageService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
+        include: {
+          organization: { select: { id: true, name: true, slug: true } },
+        },
       }),
       this.prisma.usageMetric.count({ where }),
     ]);

@@ -377,6 +377,9 @@ class AppLocalizationsTa extends AppLocalizations {
   String get fullNameOptional => 'முழு பெயர் (விருப்பமானது)';
 
   @override
+  String get fullNameRequired => 'Full Name *';
+
+  @override
   String get emailOptional => 'மின்னஞ்சல் (விருப்பமானது)';
 
   @override

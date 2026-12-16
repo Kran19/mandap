@@ -357,7 +357,7 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
               );
             }
           } else {
-            final step = controller.subGridSize > 0 ? controller.subGridSize : (controller.standardTrussPieceSize > 0 ? controller.standardTrussPieceSize : 25.0);
+            final step = (controller.standardTrussPieceSize > 0) ? controller.standardTrussPieceSize : (controller.subGridSize > 0 ? controller.subGridSize : 25.0);
             final snappedX = (world.x / step).round() * step;
             final snappedZ = (world.z / step).round() * step;
 
@@ -444,7 +444,7 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
               }
             } else {
               // Empty space tap (inside or outside square): create start node snapped to standard truss step
-              final step = controller.subGridSize > 0 ? controller.subGridSize : (controller.standardTrussPieceSize > 0 ? controller.standardTrussPieceSize : 25.0);
+              final step = (controller.standardTrussPieceSize > 0) ? controller.standardTrussPieceSize : (controller.subGridSize > 0 ? controller.subGridSize : 25.0);
               final snappedX = (world.x / step).round() * step;
               final snappedZ = (world.z / step).round() * step;
               final newNodeId = controller.getOrCreateNodeAt(snappedX, snappedZ, elevation: controller.mandapHeight);
@@ -746,14 +746,7 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
                             child: SimplifiedTrussRail(
                               controller: controller,
                               onPencilTap: () {
-                                if (_viewMode == ViewMode.view3D) {
-                                  controller3D.setTopDownView(
-                                    layout: controller.layout,
-                                    viewportSize: _canvasSize,
-                                  );
-                                } else {
-                                  _fitView(_canvasSize);
-                                }
+                                // Do not change camera angle, direction or location so user can edit directly in place
                               },
                               onConfigTap: () {
                                 ModularTrussControlBar.showPlotSizeDialog(
@@ -782,14 +775,10 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
                               child: InModelDimensionBadge(
                                 controller: controller,
                                 onDimensionUpdated: () {
-                                  controller3D.fitCamera(controller.layout);
                                   controller3D.syncScene(controller.layout, controller.result);
-                                  _fitView(_canvasSize);
                                   _updateProjectAfterDimensionChange();
                                   if (mounted) {
-                                    setState(() {
-                                      _viewMode = ViewMode.view3D;
-                                    });
+                                    setState(() {});
                                   }
                                 },
                               ),

@@ -694,8 +694,11 @@ class _FlooringCalculatorScreenContentState extends State<_FlooringCalculatorScr
           _buildToolButton(
             toolId: 'pencil',
             icon: Icons.edit_rounded,
-            tooltip: 'Pencil Tool',
-            onTap: () => setState(() => _activeTool = 'pencil'),
+            tooltip: 'Edit Flooring Dimensions',
+            onTap: () {
+              setState(() => _activeTool = 'pencil');
+              _handleEditDimensions(context, controller);
+            },
           ),
           const SizedBox(height: 5),
           _buildToolButton(

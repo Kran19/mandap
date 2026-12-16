@@ -93,6 +93,7 @@ class _TrussMemberLengthSheetState extends State<TrussMemberLengthSheet> {
   }
 
   void _apply() {
+    FocusScope.of(context).unfocus();
     final text = _textController.text.trim();
     final parsed = double.tryParse(text);
 
@@ -107,12 +108,8 @@ class _TrussMemberLengthSheetState extends State<TrussMemberLengthSheet> {
       _errorMessage = null;
     });
 
-    final success = widget.controller.resizeSelectedEdgeLength(parsed);
-    if (success) {
-      setState(() {
-        _syncCurrentLength();
-      });
-    }
+    widget.controller.resizeSelectedEdgeLength(parsed);
+    widget.onClose();
   }
 
   @override

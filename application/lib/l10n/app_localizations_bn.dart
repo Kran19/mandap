@@ -377,6 +377,9 @@ class AppLocalizationsBn extends AppLocalizations {
   String get fullNameOptional => 'পুরো নাম (ঐচ্ছিক)';
 
   @override
+  String get fullNameRequired => 'Full Name *';
+
+  @override
   String get emailOptional => 'ইমেল (ঐচ্ছিক)';
 
   @override

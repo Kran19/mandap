@@ -28,10 +28,13 @@ async function main() {
     FEATURE_FLAGS_WRITE: 'ADMIN_FEATURE_FLAGS_WRITE',
     USAGE_READ: 'ADMIN_USAGE_READ',
     SUBSCRIPTIONS_READ: 'subscriptions.read',
+    SUBSCRIPTIONS_WRITE: 'subscriptions.write',
     ORDERS_READ: 'orders.read',
     PAYMENTS_READ: 'payments.read',
     REFUNDS_READ: 'refunds.read',
     REFUNDS_CREATE: 'refunds.create',
+    SETTINGS_READ: 'ADMIN_SETTINGS_READ',
+    SETTINGS_WRITE: 'ADMIN_SETTINGS_WRITE',
   };
 
   const allPermissions = Object.values(ADMIN_PERMISSIONS).map((action) => ({ action }));
@@ -157,8 +160,13 @@ async function main() {
       name: 'Professional Plan',
       slug: 'professional',
       description: 'Advanced features for event professionals',
-      monthlyPrice: 2999.0,
-      yearlyPrice: 29999.0,
+      monthlyPrice: 99.0,
+      monthlyCompareAtPrice: 199.0,
+      yearlyPrice: 1199.0,
+      yearlyCompareAtPrice: 2398.0,
+      yearlyBadgeText: 'BEST VALUE',
+      trialDays: 15,
+      currency: 'INR',
       limits: {
         create: [
           { key: 'max_projects', value: 50 },
@@ -173,6 +181,19 @@ async function main() {
           { featureKey: 'ADVANCED_TEMPLATES', enabled: true },
         ],
       },
+    },
+  });
+
+  // Ensure singleton AppSetting row exists
+  await prisma.appSetting.upsert({
+    where: { id: 'default' },
+    update: {},
+    create: {
+      id: 'default',
+      defaultFreeTrialDays: 15,
+      supportEmail: 'support@mandapbuilder.com',
+      trialBannerEnabled: true,
+      trialBannerTitle: 'Free Trial Active',
     },
   });
 

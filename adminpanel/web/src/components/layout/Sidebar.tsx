@@ -63,6 +63,7 @@ export default function Sidebar({ user, open, setOpen }: SidebarProps) {
       items: [
         { name: 'Projects', href: '/admin/projects', icon: Briefcase, permission: AdminPermissions.PROJECTS_READ },
         { name: 'Feature Flags', href: '/admin/feature-flags', icon: Flag, permission: AdminPermissions.FEATURE_FLAGS_READ },
+        { name: 'Usage Metrics', href: '/admin/usage', icon: Activity, permission: AdminPermissions.USAGE_READ },
       ],
     },
     {

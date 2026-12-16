@@ -41,12 +41,41 @@ export class AdminCreatePlanDto {
   description?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   monthlyPrice?: number;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   yearlyPrice?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  monthlyCompareAtPrice?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  yearlyCompareAtPrice?: number | null;
+
+  @IsOptional()
+  @IsString()
+  yearlyBadgeText?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  trialDays?: number | null;
+
+  @IsOptional()
+  @IsString()
+  monthlyProviderPlanId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  yearlyProviderPlanId?: string | null;
 
   @IsOptional()
   @IsString()
@@ -79,12 +108,41 @@ export class AdminUpdatePlanDto {
   description?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   monthlyPrice?: number;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   yearlyPrice?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  monthlyCompareAtPrice?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  yearlyCompareAtPrice?: number | null;
+
+  @IsOptional()
+  @IsString()
+  yearlyBadgeText?: string | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  trialDays?: number | null;
+
+  @IsOptional()
+  @IsString()
+  monthlyProviderPlanId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  yearlyProviderPlanId?: string | null;
 
   @IsOptional()
   @IsString()

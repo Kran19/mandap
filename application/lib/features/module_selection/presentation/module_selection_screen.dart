@@ -6,8 +6,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/locale_notifier.dart';
 import '../../../core/localization/language_selector_dialog.dart';
+import '../../settings/presentation/settings_dialog.dart';
+import '../../billing/presentation/trial_expired_dialog.dart';
+import '../../billing/presentation/free_trial_active_dialog.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../auth/application/bootstrap_coordinator.dart';
+import '../../auth/domain/models/auth_state.dart';
 import '../../mandap/domain/generators/base_truss_architecture_generator.dart';
 import '../../mandap/presentation/wizard/create_truss_dialog.dart';
 import '../../pole/presentation/widgets/create_pole_dialog.dart';
@@ -38,6 +42,44 @@ class _ModuleSelectionScreenState extends State<ModuleSelectionScreen> {
   void initState() {
     super.initState();
     _selectedTabIndex = widget.initialTabIndex;
+    _checkInitialLanguagePrompt();
+  }
+
+  Future<void> _checkInitialLanguagePrompt() async {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final coordinator = context.read<BootstrapCoordinator>();
+
+      // If user has hit 15 days complete -> show TrialExpiredDialog
+      if (!coordinator.isFreeTrial && coordinator.current.destination == AppDestination.authorizeBilling) {
+        if (mounted) {
+          await TrialExpiredDialog.show(context);
+        }
+        return;
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      final hasSelected = prefs.getBool('language_selected_onboarding') ?? false;
+
+      if (!hasSelected && mounted) {
+        await LanguageSelectorDialog.show(context);
+        await prefs.setBool('language_selected_onboarding', true);
+      }
+
+      // Show Free Trial Active Pop-up on login/register and daily countdown
+      if (coordinator.isFreeTrial && mounted) {
+        final uId = coordinator.current.user?.id ?? 'guest';
+        final lastShown = prefs.getInt('last_trial_popup_day_$uId') ?? -1;
+        final forceShow = prefs.getBool('force_show_trial_popup') ?? false;
+        if (forceShow || lastShown != coordinator.remainingFreeDays) {
+          await prefs.setInt('last_trial_popup_day_$uId', coordinator.remainingFreeDays);
+          await prefs.remove('force_show_trial_popup');
+          if (mounted) {
+            await FreeTrialActiveDialog.show(context);
+          }
+        }
+      }
+    });
   }
 
   @override
@@ -194,82 +236,20 @@ class _ModuleSelectionScreenState extends State<ModuleSelectionScreen> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  // Language Selector Pill
+                                  // Settings Icon Button (Logo only)
                                   InkWell(
-                                    onTap: () => LanguageSelectorDialog.show(context),
+                                    onTap: () => SettingsDialog.show(context),
                                     borderRadius: BorderRadius.circular(20),
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                      padding: const EdgeInsets.all(7),
                                       decoration: BoxDecoration(
                                         color: AppColors.inputBackground,
-                                        borderRadius: BorderRadius.circular(20),
+                                        shape: BoxShape.circle,
                                         border: Border.all(color: AppColors.inputBorder),
                                       ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(currentLang.flag, style: const TextStyle(fontSize: 13)),
-                                          const SizedBox(width: 4),
-                                          ConstrainedBox(
-                                            constraints: BoxConstraints(maxWidth: isCompact ? 50 : 85),
-                                            child: Text(
-                                              currentLang.nativeName,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primaryText),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          const Icon(Icons.arrow_drop_down_rounded, size: 16, color: AppColors.secondaryText),
-                                        ],
-                                      ),
+                                      child: const Icon(Icons.settings_outlined, size: 17, color: AppColors.primaryText),
                                     ),
                                   ),
-                                  const SizedBox(width: 6),
-                                  if (user != null)
-                                    Builder(
-                                      builder: (context) {
-                                        final u = user;
-                                        final displayName = '${u.firstName ?? ''} ${u.lastName ?? ''}'.trim();
-                                        final displayInitials = displayName.isNotEmpty
-                                            ? displayName.substring(0, displayName.length >= 2 ? 2 : 1).toUpperCase()
-                                            : (u.email.isNotEmpty ? u.email.substring(0, 2).toUpperCase() : 'U');
-                                        final effectiveName = displayName.isNotEmpty ? displayName : (u.email.isNotEmpty ? u.email : 'Designer');
-                                        return Container(
-                                          padding: EdgeInsets.symmetric(horizontal: isCompact ? 6 : 10, vertical: 5),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.inputBackground,
-                                            borderRadius: BorderRadius.circular(20),
-                                            border: Border.all(color: AppColors.inputBorder),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              CircleAvatar(
-                                                radius: 11,
-                                                backgroundColor: AppColors.trussPrimary,
-                                                child: Text(
-                                                  displayInitials,
-                                                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.white),
-                                                ),
-                                              ),
-                                              if (!isCompact) ...[
-                                                const SizedBox(width: 6),
-                                                ConstrainedBox(
-                                                  constraints: const BoxConstraints(maxWidth: 90),
-                                                  child: Text(
-                                                    effectiveName,
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: const TextStyle(fontSize: 11, color: AppColors.primaryText, fontWeight: FontWeight.w600),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        );
-                                      },
-                                    ),
                                   const SizedBox(width: 4),
                                   IconButton(
                                     padding: const EdgeInsets.all(6),
@@ -842,7 +822,7 @@ class _ModuleSelectionScreenState extends State<ModuleSelectionScreen> {
                           ),
                         ),
                         const SizedBox(width: 2),
-                        Icon(Icons.arrow_forward_rounded, color: accentColor, size: 14),
+                         Icon(Icons.arrow_forward_rounded, color: accentColor, size: 14),
                       ],
                     ),
                   ],

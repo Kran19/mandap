@@ -320,83 +320,12 @@ class MandapEditorController extends ChangeNotifier {
       newLength: newLengthFt,
     ));
 
-    // Merge collinear degree-2 nodes so edges <= 40ft stay direct single edges
-    mergeCollinearDegree2Nodes();
     return true;
   }
 
   void mergeCollinearDegree2Nodes() {
-    bool mergedAny = false;
-
-    for (final node in layout.nodes.values.toList()) {
-      if (node.isControlPoint || node.type == NodeType.controlPoint) continue;
-
-      final connectedEdges = layout.edges.values
-          .where((e) => e.startNodeId == node.id || e.endNodeId == node.id)
-          .toList();
-
-      if (connectedEdges.length == 2) {
-        final e1 = connectedEdges[0];
-        final e2 = connectedEdges[1];
-
-        final other1Id = e1.startNodeId == node.id ? e1.endNodeId : e1.startNodeId;
-        final other2Id = e2.startNodeId == node.id ? e2.endNodeId : e2.startNodeId;
-
-        final n1 = layout.getNode(other1Id);
-        final n2 = layout.getNode(other2Id);
-
-        if (n1 != null && n2 != null && other1Id != other2Id) {
-          final v1x = node.x - n1.x;
-          final v1z = node.z - n1.z;
-          final v2x = n2.x - node.x;
-          final v2z = n2.z - node.z;
-
-          final cross = (v1x * v2z - v1z * v2x).abs();
-          final dot = v1x * v2x + v1z * v2z;
-
-          if (cross < 0.2 && dot > 0) {
-            final len1 = math.sqrt(v1x * v1x + v1z * v1z);
-            final len2 = math.sqrt(v2x * v2x + v2z * v2z);
-            final totalLen = len1 + len2;
-
-            if (totalLen <= 40.0 + 0.05) {
-              final mergedEdge = MandapEdge(
-                id: EdgeId('e_mrg_${n1.id.value}_${n2.id.value}_${DateTime.now().microsecondsSinceEpoch}'),
-                startNodeId: n1.id,
-                endNodeId: n2.id,
-                role: e1.role,
-                profile: e1.profile,
-              );
-
-              final newEdges = Map<EdgeId, MandapEdge>.from(layout.edges);
-              newEdges.remove(e1.id);
-              newEdges.remove(e2.id);
-              newEdges[mergedEdge.id] = mergedEdge;
-
-              final newNodes = Map<NodeId, MandapNode>.from(layout.nodes);
-              newNodes.remove(node.id);
-
-              layout = MandapLayout(
-                nodes: newNodes,
-                edges: newEdges,
-                zones: layout.zones,
-              );
-
-              if (selectedEdgeId == e1.id || selectedEdgeId == e2.id) {
-                selectedEdgeId = mergedEdge.id;
-              }
-
-              mergedAny = true;
-            }
-          }
-        }
-      }
-    }
-
-    if (mergedAny) {
-      _recalculate();
-      notifyListeners();
-    }
+    // Intentionally no-op: modular mandap truss sections (e.g. 30ft + 10ft, 25ft + 15ft)
+    // and intermediate support poles must never be merged automatically into 40ft spans.
   }
 
   int _nodeSequence = 0;
@@ -692,7 +621,7 @@ class MandapEditorController extends ChangeNotifier {
     required double targetVal,
     required double startVal,
   }) {
-    final step = subGridSize > 0 ? subGridSize : (standardTrussPieceSize > 0 ? standardTrussPieceSize : 5.0);
+    final step = (standardTrussPieceSize > 0) ? standardTrussPieceSize : (subGridSize > 0 ? subGridSize : 5.0);
 
     final candidates = <double>{
       0.0,
@@ -775,7 +704,9 @@ class MandapEditorController extends ChangeNotifier {
     final length = math.sqrt(dx * dx + dz * dz);
     if (length < 0.05) return;
 
-    final step = subGridSize > 0 ? subGridSize : (standardTrussPieceSize > 0 ? standardTrussPieceSize : 30.0);
+    final step = (standardTrussPieceSize > 0 && standardTrussPieceSize <= 40.0)
+        ? standardTrussPieceSize
+        : 30.0;
 
     final nodePoints = <({double t, NodeId id})>[
       (t: 0.0, id: startNodeId),
@@ -823,26 +754,45 @@ class MandapEditorController extends ChangeNotifier {
       }
     }
 
-    if (length > 40.0 + 0.05) {
-      double acc = 0.0;
-      final maxSpan = (step > 0 && step <= 40.0) ? step : 40.0;
-      while (length - acc > 40.0 + 0.05) {
-        final currentSpan = (acc == 0) ? maxSpan : 40.0;
-        acc += currentSpan;
-        final t = (acc / length).clamp(0.01, 0.99);
-        final subX = startNode.x + t * dx;
-        final subZ = startNode.z + t * dz;
-        final subNodeId = getOrCreateNodeAt(subX, subZ, elevation: startNode.elevation, support: NodeSupport.pole);
-        if (!nodePoints.any((item) => item.id == subNodeId)) {
-          nodePoints.add((t: t, id: subNodeId));
+    // Sort existing points and intersections along the edge
+    nodePoints.sort((a, b) => a.t.compareTo(b.t));
+
+    // Deduplicate existing points by t
+    final currentPoints = <({double t, NodeId id})>[];
+    for (final pt in nodePoints) {
+      if (currentPoints.isEmpty || (pt.t - currentPoints.last.t).abs() > 0.005) {
+        currentPoints.add(pt);
+      }
+    }
+
+    // For any segment between consecutive points that exceeds 40ft, insert intermediate support poles at step intervals
+    final finalPoints = List<({double t, NodeId id})>.from(currentPoints);
+    for (int i = 0; i < currentPoints.length - 1; i++) {
+      final t1 = currentPoints[i].t;
+      final t2 = currentPoints[i + 1].t;
+      final segSpan = (t2 - t1) * length;
+      if (segSpan > 40.0 + 0.05) {
+        final positions = const TrussSupportSpacingCalculator().calculateSupportPositions(
+          segSpan,
+          interval: step,
+        );
+        for (int p = 1; p < positions.length - 1; p++) {
+          final segDist = positions[p];
+          final t = t1 + (segDist / length);
+          final subX = startNode.x + t * dx;
+          final subZ = startNode.z + t * dz;
+          final subNodeId = getOrCreateNodeAt(subX, subZ, elevation: startNode.elevation, support: NodeSupport.pole);
+          if (!finalPoints.any((item) => item.id == subNodeId || (item.t - t).abs() < 0.005)) {
+            finalPoints.add((t: t, id: subNodeId));
+          }
         }
       }
     }
 
-    nodePoints.sort((a, b) => a.t.compareTo(b.t));
+    finalPoints.sort((a, b) => a.t.compareTo(b.t));
 
     final uniqueNodes = <NodeId>[];
-    for (final item in nodePoints) {
+    for (final item in finalPoints) {
       if (uniqueNodes.isEmpty || uniqueNodes.last != item.id) {
         uniqueNodes.add(item.id);
       }
@@ -1206,6 +1156,7 @@ class MandapEditorController extends ChangeNotifier {
     if (initialPoleHeight != null && initialPoleHeight > 0) mandapHeight = initialPoleHeight;
     if (initialTrussSize != null && initialTrussSize > 0) {
       _standardTrussPieceSize = initialTrussSize;
+      gridSettings = gridSettings.copyWith(minorSpacing: initialTrussSize);
     }
     if (initialCalculationUnitSize != null && initialCalculationUnitSize > 0) {
       _trussCalculationUnitSize = initialCalculationUnitSize;
@@ -1783,7 +1734,7 @@ class MandapEditorController extends ChangeNotifier {
       return null;
     }
 
-    final step = subGridSize > 0 ? subGridSize : (standardTrussPieceSize > 0 ? standardTrussPieceSize : 25.0);
+    final step = (standardTrussPieceSize > 0) ? standardTrussPieceSize : (subGridSize > 0 ? subGridSize : 25.0);
     final isHorizontal = dx.abs() >= dz.abs();
     double endX;
     double endZ;

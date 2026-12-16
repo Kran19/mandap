@@ -1,4 +1,5 @@
 import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
 import { PaginationDto } from '../../common/dto/pagination.dto.js';
 
 export class AdminFeatureFlagQueryDto extends PaginationDto {
@@ -7,16 +8,14 @@ export class AdminFeatureFlagQueryDto extends PaginationDto {
   search?: string;
 
   @IsOptional()
+  @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value))
   @IsBoolean()
-  isActive?: boolean;
+  enabled?: boolean;
 }
 
 export class AdminCreateFeatureFlagDto {
   @IsString()
-  key: string;
-
-  @IsString()
-  name: string;
+  key!: string;
 
   @IsOptional()
   @IsString()
@@ -24,19 +23,15 @@ export class AdminCreateFeatureFlagDto {
 
   @IsOptional()
   @IsBoolean()
-  isActive?: boolean;
+  enabled?: boolean;
 }
 
 export class AdminUpdateFeatureFlagDto {
   @IsOptional()
   @IsString()
-  name?: string;
-
-  @IsOptional()
-  @IsString()
   description?: string;
 
   @IsOptional()
   @IsBoolean()
-  isActive?: boolean;
+  enabled?: boolean;
 }

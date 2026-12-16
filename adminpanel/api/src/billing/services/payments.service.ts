@@ -103,12 +103,14 @@ export class PaymentsService {
         throw new BadRequestException('Order missing plan details');
       }
 
+      const interval = metadata.interval === 'yearly' ? 'yearly' : 'monthly';
       await this.subscriptionsService.activateSubscription(
         tx,
         order.organizationId,
         metadata.planId,
         this.paymentProvider.name,
-        `sub_${order.id}` // Derive a unique providerSubscriptionId if provider doesn't have subscriptions
+        `sub_${order.id}`, // Derive a unique providerSubscriptionId if provider doesn't have subscriptions
+        interval,
       );
 
       return payment;

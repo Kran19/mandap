@@ -4,6 +4,10 @@ import { PaginationDto } from '../../common/dto/pagination.dto.js';
 export class AdminAuditLogQueryDto extends PaginationDto {
   @IsOptional()
   @IsString()
+  search?: string;
+
+  @IsOptional()
+  @IsString()
   actorUserId?: string;
 
   @IsOptional()
@@ -13,7 +17,7 @@ export class AdminAuditLogQueryDto extends PaginationDto {
   @IsOptional()
   @IsString()
   resourceType?: string;
-  
+
   @IsOptional()
   @IsString()
   resourceId?: string;

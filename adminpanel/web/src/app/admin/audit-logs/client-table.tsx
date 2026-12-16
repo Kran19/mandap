@@ -1,44 +1,27 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, AuditLog } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
 export function AuditLogsClientTable({ initialData, search }: { initialData: PaginatedResponse<AuditLog>; search: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
-
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      if (name === 'search') params.delete('page');
-      return params.toString();
-    },
-    [searchParams],
-  );
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString('search', searchInput));
+    updateParams({ search: searchInput });
   };
 
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
-  };
-
-  const columns = [
+  const columns: DataTableColumn<AuditLog>[] = [
     {
       header: 'Action',
+      cellClassName: 'whitespace-nowrap',
       cell: (log: AuditLog) => (
-        <div className="font-mono text-xs font-semibold text-gray-900">
+        <div className="font-mono text-xs font-semibold text-gray-900 whitespace-nowrap">
           <Link href={`/admin/audit-logs/${log.id}`} className="hover:underline text-blue-600">
             {log.action}
           </Link>
@@ -47,18 +30,20 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
     },
     {
       header: 'Actor',
+      cellClassName: 'whitespace-nowrap',
       cell: (log: AuditLog) => {
         if (log.actorUser) {
           const name = [log.actorUser.firstName, log.actorUser.lastName].filter(Boolean).join(' ') || log.actorUser.email || log.actorUser.phone;
-          return <span className="text-sm text-gray-800">{name}</span>;
+          return <span className="text-sm text-gray-800 whitespace-nowrap">{name}</span>;
         }
-        return <span className="text-xs font-mono text-gray-500">{log.actorUserId || log.adminId || 'System'}</span>;
+        return <span className="text-xs font-mono text-gray-500 whitespace-nowrap">{log.actorUserId || log.adminId || 'System'}</span>;
       },
     },
     {
       header: 'Target Resource',
+      cellClassName: 'whitespace-nowrap',
       cell: (log: AuditLog) => (
-        <span className="text-sm text-gray-700">
+        <span className="text-sm text-gray-700 whitespace-nowrap">
           {log.resourceType || '-'}{' '}
           {log.resourceId ? <span className="font-mono text-xs text-gray-500">({log.resourceId})</span> : ''}
         </span>
@@ -66,16 +51,18 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
     },
     {
       header: 'Timestamp (IST)',
+      cellClassName: 'whitespace-nowrap',
       cell: (log: AuditLog) => (
-        <span className="text-xs text-gray-600" suppressHydrationWarning>
+        <span className="text-xs text-gray-600 whitespace-nowrap" suppressHydrationWarning>
           {new Date(log.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
         </span>
       ),
     },
     {
       header: 'Details',
+      cellClassName: 'whitespace-nowrap',
       cell: (log: AuditLog) => (
-        <Link href={`/admin/audit-logs/${log.id}`} className="text-sm text-blue-600 hover:text-blue-900">
+        <Link href={`/admin/audit-logs/${log.id}`} className="whitespace-nowrap text-sm font-medium text-blue-600 hover:text-blue-900">
           View
         </Link>
       ),
@@ -110,6 +97,7 @@ export function AuditLogsClientTable({ initialData, search }: { initialData: Pag
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage={search ? 'No audit logs found matching your search.' : 'No audit logs found.'}
       />

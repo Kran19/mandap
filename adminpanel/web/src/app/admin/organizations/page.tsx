@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
 import { PaginatedResponse, Organization } from '@/types';
-import { redirect } from 'next/navigation';
+import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { OrganizationsClientTable } from './client-table';
 
 export const metadata: Metadata = {
@@ -11,10 +11,11 @@ export const metadata: Metadata = {
 export default async function OrganizationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; search?: string }>;
+  searchParams: Promise<{ page?: string; limit?: string; search?: string }>;
 }) {
   const params = await searchParams;
-  const page = parseInt(params.page || '1', 10);
+  const page = parsePositiveInt(params.page, 1);
+  const limit = parsePositiveInt(params.limit, DEFAULT_PAGE_LIMIT, { min: 1, max: 100 });
   const search = params.search || '';
 
   let response: PaginatedResponse<Organization> | null = null;
@@ -23,7 +24,7 @@ export default async function OrganizationsPage({
   try {
     const query = new URLSearchParams();
     query.set('page', page.toString());
-    query.set('limit', '20');
+    query.set('limit', limit.toString());
     if (search) query.set('search', search);
 
     response = await fetchApi<PaginatedResponse<Organization>>(`/api/v1/admin/organizations?${query.toString()}`);

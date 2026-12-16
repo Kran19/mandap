@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
 import { PaginatedResponse, AdminRefundRow } from '@/types';
+import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { RefundsClientTable } from './client-table';
 
 export const metadata: Metadata = {
@@ -10,17 +11,18 @@ export const metadata: Metadata = {
 export default async function RefundsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; search?: string }>;
+  searchParams: Promise<{ page?: string; limit?: string; search?: string }>;
 }) {
   const params = await searchParams;
-  const page = parseInt(params.page || '1', 10);
+  const page = parsePositiveInt(params.page, 1);
+  const limit = parsePositiveInt(params.limit, DEFAULT_PAGE_LIMIT, { min: 1, max: 100 });
   const search = params.search || '';
 
   let response: PaginatedResponse<AdminRefundRow> | null = null;
   let errorMsg: string | null = null;
 
   try {
-    const query = new URLSearchParams({ page: page.toString(), limit: '20' });
+    const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
     if (search) query.set('search', search);
     response = await fetchApi<PaginatedResponse<AdminRefundRow>>(`/api/v1/admin/refunds?${query.toString()}`);
   } catch (error: any) {

@@ -1,40 +1,24 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, Plan } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 import { deletePlanAction } from './[id]/actions';
 
 export function PlansClientTable({ initialData, search }: { initialData: PaginatedResponse<Plan>; search: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
 
   const [searchInput, setSearchInput] = useState(search);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      return params.toString();
-    },
-    [searchParams],
-  );
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString('search', searchInput));
-  };
-
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
+    updateParams({ search: searchInput });
   };
 
   const handleDelete = async (plan: Plan) => {
@@ -50,23 +34,25 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
     setDeletingId(null);
   };
 
-  const columns = [
+  const columns: DataTableColumn<Plan>[] = [
     {
       header: 'Name',
+      cellClassName: 'min-w-[180px]',
       cell: (plan: Plan) => (
         <div>
-          <Link href={`/admin/plans/${plan.id}`} className="font-medium text-blue-600 hover:underline">
+          <Link href={`/admin/plans/${plan.id}`} className="whitespace-nowrap font-medium text-blue-600 hover:underline">
             {plan.name}
           </Link>
           {plan.description && <div className="text-xs text-gray-500">{plan.description}</div>}
         </div>
       ),
     },
-    { header: 'Slug', accessorKey: 'slug' as keyof Plan },
+    { header: 'Slug', accessorKey: 'slug' as keyof Plan, cellClassName: 'whitespace-nowrap font-mono text-xs' },
     {
       header: 'Monthly Price',
+      cellClassName: 'whitespace-nowrap',
       cell: (plan: Plan) => (
-        <div className="text-sm">
+        <div className="text-sm whitespace-nowrap">
           <span className="font-semibold text-gray-900">
             {plan.currency} {plan.monthlyPrice}
           </span>
@@ -80,8 +66,9 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
     },
     {
       header: 'Yearly Price',
+      cellClassName: 'whitespace-nowrap',
       cell: (plan: Plan) => (
-        <div className="text-sm">
+        <div className="text-sm whitespace-nowrap">
           <span className="font-semibold text-gray-900">
             {plan.currency} {plan.yearlyPrice}
           </span>
@@ -100,18 +87,21 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
     },
     {
       header: 'Trial Days',
+      cellClassName: 'whitespace-nowrap',
       cell: (plan: Plan) => (
-        <span className="text-sm text-gray-700">{plan.trialDays ? `${plan.trialDays}d` : 'Global Default'}</span>
+        <span className="text-sm text-gray-700 whitespace-nowrap">{plan.trialDays ? `${plan.trialDays}d` : 'Global Default'}</span>
       ),
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (plan: Plan) => <StatusBadge status={plan.status} />,
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (plan: Plan) => (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 whitespace-nowrap">
           <Link href={`/admin/plans/${plan.id}`} className="text-sm font-medium text-blue-600 hover:text-blue-900">
             Edit Pricing
           </Link>
@@ -157,6 +147,7 @@ export function PlansClientTable({ initialData, search }: { initialData: Paginat
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage={search ? 'No plans found matching your search.' : 'No plans found.'}
       />

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
 import { Organization, OrganizationMember, PaginatedResponse } from '@/types';
+import { parsePositiveInt } from '@/lib/pagination';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ArrowLeft } from 'lucide-react';
 import MembershipsTable from './MembershipsTable';
@@ -16,12 +17,13 @@ export default async function OrganizationDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; limit?: string }>;
 }) {
   const resolvedParams = await params;
   const id = resolvedParams.id;
   const resolvedSearchParams = await searchParams;
-  const page = parseInt(resolvedSearchParams.page || '1', 10);
+  const page = parsePositiveInt(resolvedSearchParams.page, 1);
+  const limit = parsePositiveInt(resolvedSearchParams.limit, 10, { min: 1, max: 100 });
   
   let organization: Organization | null = null;
   let membershipsResponse: PaginatedResponse<OrganizationMember> | null = null;
@@ -31,7 +33,7 @@ export default async function OrganizationDetailPage({
     organization = await fetchApi<Organization>(`/api/v1/admin/organizations/${id}`);
     
     // Fetch memberships for this org
-    const mQuery = new URLSearchParams({ page: page.toString(), limit: '10' });
+    const mQuery = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
     membershipsResponse = await fetchApi<PaginatedResponse<OrganizationMember>>(`/api/v1/admin/organizations/${id}/members?${mQuery.toString()}`);
   } catch (error: any) {
     if (error.status === 404) {

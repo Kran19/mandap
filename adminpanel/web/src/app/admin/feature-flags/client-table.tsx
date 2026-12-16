@@ -1,43 +1,27 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, FeatureFlag } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
 export function FeatureFlagsClientTable({ initialData, search }: { initialData: PaginatedResponse<FeatureFlag>; search: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
-
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      return params.toString();
-    },
-    [searchParams],
-  );
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString('search', searchInput));
+    updateParams({ search: searchInput });
   };
 
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
-  };
-
-  const columns = [
+  const columns: DataTableColumn<FeatureFlag>[] = [
     {
       header: 'Key',
+      cellClassName: 'whitespace-nowrap',
       cell: (flag: FeatureFlag) => (
-        <div className="font-mono font-medium text-gray-900">
+        <div className="font-mono font-medium text-gray-900 whitespace-nowrap">
           <Link href={`/admin/feature-flags/${flag.id}`} className="hover:underline text-blue-600">
             {flag.key}
           </Link>
@@ -50,9 +34,10 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (flag: FeatureFlag) => (
         <span
-          className={`inline-flex items-center rounded-md px-2 py-1 text-xs font-medium ${
+          className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium ${
             flag.enabled
               ? 'bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20'
               : 'bg-gray-50 text-gray-600 ring-1 ring-inset ring-gray-500/10'
@@ -64,16 +49,18 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
     },
     {
       header: 'Updated (IST)',
+      cellClassName: 'whitespace-nowrap',
       cell: (flag: FeatureFlag) => (
-        <span className="text-xs text-gray-500" suppressHydrationWarning>
+        <span className="text-xs text-gray-500 whitespace-nowrap" suppressHydrationWarning>
           {new Date(flag.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
         </span>
       ),
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (flag: FeatureFlag) => (
-        <Link href={`/admin/feature-flags/${flag.id}`} className="text-sm text-blue-600 hover:text-blue-900">
+        <Link href={`/admin/feature-flags/${flag.id}`} className="whitespace-nowrap text-sm font-medium text-blue-600 hover:text-blue-900">
           Edit
         </Link>
       ),
@@ -108,6 +95,7 @@ export function FeatureFlagsClientTable({ initialData, search }: { initialData: 
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage={search ? 'No flags found matching your search.' : 'No feature flags found.'}
       />

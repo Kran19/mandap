@@ -1,12 +1,12 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, AdminRefundRow } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
 export function RefundsClientTable({
   initialData,
@@ -15,48 +15,39 @@ export function RefundsClientTable({
   initialData: PaginatedResponse<AdminRefundRow>;
   search: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
 
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      return params.toString();
-    },
-    [searchParams],
-  );
-
-  const columns = [
+  const columns: DataTableColumn<AdminRefundRow>[] = [
     {
       header: 'Refund ID',
+      cellClassName: 'whitespace-nowrap',
       cell: (r: AdminRefundRow) => (
-        <span className="font-mono text-xs font-semibold text-gray-900">{r.providerRefundId || r.id}</span>
+        <span className="font-mono text-xs font-semibold text-gray-900 whitespace-nowrap">{r.providerRefundId || r.id}</span>
       ),
     },
     {
       header: 'Customer / Organization',
+      cellClassName: 'whitespace-nowrap',
       cell: (r: AdminRefundRow) => {
         const u = r.payment?.order?.user;
         return u ? (
-          <div>
+          <div className="whitespace-nowrap">
             <Link href={`/admin/users/${u.id}`} className="text-sm font-medium text-blue-600 hover:underline">
               {[u.firstName, u.lastName].filter(Boolean).join(' ') || 'User'}
             </Link>
             <div className="text-xs font-mono text-gray-600">{u.phone || u.email || '-'}</div>
           </div>
         ) : (
-          <span className="text-sm text-gray-600">{r.payment?.organization?.name || '-'}</span>
+          <span className="text-sm text-gray-600 whitespace-nowrap">{r.payment?.organization?.name || '-'}</span>
         );
       },
     },
     {
       header: 'Amount',
+      cellClassName: 'whitespace-nowrap',
       cell: (r: AdminRefundRow) => (
-        <span className="text-sm font-semibold text-gray-900">
+        <span className="text-sm font-semibold text-gray-900 whitespace-nowrap">
           {r.currency} {r.amount}
         </span>
       ),
@@ -67,12 +58,14 @@ export function RefundsClientTable({
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (r: AdminRefundRow) => <StatusBadge status={r.status} />,
     },
     {
       header: 'Created (IST)',
+      cellClassName: 'whitespace-nowrap',
       cell: (r: AdminRefundRow) => (
-        <span className="text-xs text-gray-600" suppressHydrationWarning>
+        <span className="text-xs text-gray-600 whitespace-nowrap" suppressHydrationWarning>
           {new Date(r.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
         </span>
       ),
@@ -84,7 +77,7 @@ export function RefundsClientTable({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          router.push(pathname + '?' + createQueryString('search', searchInput));
+          updateParams({ search: searchInput });
         }}
         className="flex gap-2 max-w-md"
       >
@@ -98,7 +91,7 @@ export function RefundsClientTable({
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
-        <button type="submit" className="rounded-md bg-white px-3 py-2 text-sm font-semibold ring-1 ring-gray-300">
+        <button type="submit" className="rounded-md bg-white px-3 py-2 text-sm font-semibold ring-1 ring-gray-300 hover:bg-gray-50">
           Search
         </button>
       </form>
@@ -107,7 +100,8 @@ export function RefundsClientTable({
         data={initialData?.data || []}
         columns={columns}
         pagination={initialData?.meta}
-        onPageChange={(page) => router.push(pathname + '?' + createQueryString('page', String(page)))}
+        onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage="No refunds found."
       />

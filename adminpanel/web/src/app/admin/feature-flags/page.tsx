@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
 import { PaginatedResponse, FeatureFlag } from '@/types';
+import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { FeatureFlagsClientTable } from './client-table';
 import Link from 'next/link';
 
@@ -11,17 +12,18 @@ export const metadata: Metadata = {
 export default async function FeatureFlagsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; search?: string }>;
+  searchParams: Promise<{ page?: string; limit?: string; search?: string }>;
 }) {
   const params = await searchParams;
-  const page = parseInt(params.page || '1', 10);
+  const page = parsePositiveInt(params.page, 1);
+  const limit = parsePositiveInt(params.limit, DEFAULT_PAGE_LIMIT, { min: 1, max: 100 });
   const search = params.search || '';
 
   let response: PaginatedResponse<FeatureFlag> | null = null;
   let errorMsg = null;
 
   try {
-    const query = new URLSearchParams({ page: page.toString(), limit: '20' });
+    const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
     if (search) query.set('search', search);
 
     response = await fetchApi<PaginatedResponse<FeatureFlag>>(`/api/v1/admin/feature-flags?${query.toString()}`);

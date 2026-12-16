@@ -1,11 +1,11 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { OrganizationMember, PaginatedResponse } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { removeMember, updateMemberRole } from './actions';
 import Link from 'next/link';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
 export default function MembershipsTable({ 
   organizationId, 
@@ -14,23 +14,8 @@ export default function MembershipsTable({
   organizationId: string;
   initialData: PaginatedResponse<OrganizationMember> 
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { handlePageChange, handleLimitChange } = useTableQueryParams();
   const [error, setError] = useState<string | null>(null);
-  
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      params.set(name, value);
-      return params.toString();
-    },
-    [searchParams]
-  );
-
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
-  };
 
   const handleRemove = async (userId: string) => {
     if (!window.confirm("Are you sure you want to remove this member from the organization?")) return;
@@ -123,9 +108,10 @@ export default function MembershipsTable({
       
       <DataTable
         data={initialData.data}
-        columns={columns}
+        columns={columns as DataTableColumn<OrganizationMember>[]}
         pagination={initialData.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage="No members found in this organization."
       />

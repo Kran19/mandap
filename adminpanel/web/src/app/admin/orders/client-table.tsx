@@ -1,12 +1,12 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, AdminOrderRow } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
 export function OrdersClientTable({
   initialData,
@@ -17,29 +17,15 @@ export function OrdersClientTable({
   search: string;
   selectedStatus?: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
 
-  const createQueryString = useCallback(
-    (updates: Record<string, string>) => {
-      const params = new URLSearchParams(searchParams.toString());
-      Object.entries(updates).forEach(([k, v]) => {
-        if (v) params.set(k, v);
-        else params.delete(k);
-      });
-      if ('search' in updates || 'status' in updates) params.delete('page');
-      return params.toString();
-    },
-    [searchParams],
-  );
-
-  const columns = [
+  const columns: DataTableColumn<AdminOrderRow>[] = [
     {
       header: 'Order Number',
+      cellClassName: 'whitespace-nowrap',
       cell: (order: AdminOrderRow) => (
-        <div>
+        <div className="whitespace-nowrap">
           <div className="font-mono text-sm font-semibold text-gray-900">{order.orderNumber}</div>
           <div className="text-xs font-mono text-gray-500">{order.providerOrderId || '-'}</div>
         </div>
@@ -47,11 +33,12 @@ export function OrdersClientTable({
     },
     {
       header: 'Customer',
+      cellClassName: 'whitespace-nowrap',
       cell: (order: AdminOrderRow) => {
         const u = order.user;
         if (!u) return <span className="text-sm text-gray-400">-</span>;
         return (
-          <div>
+          <div className="whitespace-nowrap">
             <Link href={`/admin/users/${u.id}`} className="text-sm font-medium text-blue-600 hover:underline">
               {[u.firstName, u.lastName].filter(Boolean).join(' ') || 'User'}
             </Link>
@@ -70,20 +57,23 @@ export function OrdersClientTable({
     },
     {
       header: 'Total',
+      cellClassName: 'whitespace-nowrap',
       cell: (order: AdminOrderRow) => (
-        <span className="text-sm font-semibold text-gray-900">
+        <span className="text-sm font-semibold text-gray-900 whitespace-nowrap">
           {order.currency} {order.totalAmount}
         </span>
       ),
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (order: AdminOrderRow) => <StatusBadge status={order.status} />,
     },
     {
       header: 'Created (IST)',
+      cellClassName: 'whitespace-nowrap',
       cell: (order: AdminOrderRow) => (
-        <span className="text-xs text-gray-600" suppressHydrationWarning>
+        <span className="text-xs text-gray-600 whitespace-nowrap" suppressHydrationWarning>
           {new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
         </span>
       ),
@@ -95,7 +85,7 @@ export function OrdersClientTable({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          router.push(pathname + '?' + createQueryString({ search: searchInput }));
+          updateParams({ search: searchInput });
         }}
         className="flex flex-wrap gap-2 max-w-2xl"
       >
@@ -111,7 +101,7 @@ export function OrdersClientTable({
         </div>
         <select
           value={selectedStatus}
-          onChange={(e) => router.push(pathname + '?' + createQueryString({ status: e.target.value }))}
+          onChange={(e) => updateParams({ status: e.target.value })}
           className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
         >
           <option value="">All Statuses</option>
@@ -120,7 +110,7 @@ export function OrdersClientTable({
           <option value="FAILED">FAILED</option>
           <option value="REFUNDED">REFUNDED</option>
         </select>
-        <button type="submit" className="rounded-md bg-white px-3 py-2 text-sm font-semibold ring-1 ring-gray-300">
+        <button type="submit" className="rounded-md bg-white px-3 py-2 text-sm font-semibold ring-1 ring-gray-300 hover:bg-gray-50">
           Search
         </button>
       </form>
@@ -129,7 +119,8 @@ export function OrdersClientTable({
         data={initialData?.data || []}
         columns={columns}
         pagination={initialData?.meta}
-        onPageChange={(page) => router.push(pathname + '?' + createQueryString({ page: String(page) }))}
+        onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage="No orders found."
       />

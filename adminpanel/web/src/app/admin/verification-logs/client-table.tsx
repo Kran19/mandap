@@ -1,20 +1,18 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
-import { VerificationLogsResponse, VerificationLog, VerificationChannel, VerificationStatus } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
-import { 
-  Search, 
-  MessageSquare, 
-  Mail, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle, 
-  Smartphone, 
-  ShieldCheck,
+import { useState } from 'react';
+import { VerificationLogsResponse, VerificationLog } from '@/types';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
+import { useTableQueryParams } from '@/lib/use-table-query';
+import {
+  Search,
+  MessageSquare,
+  Mail,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Smartphone,
   TrendingUp,
-  Filter
 } from 'lucide-react';
 
 interface Props {
@@ -30,46 +28,25 @@ export function VerificationLogsClientTable({
   selectedChannel = '',
   selectedStatus = '',
 }: Props) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
 
   const [searchInput, setSearchInput] = useState(search);
   const stats = initialData?.stats;
 
-  const createQueryString = useCallback(
-    (updates: Record<string, string | null>) => {
-      const params = new URLSearchParams(searchParams.toString());
-      Object.entries(updates).forEach(([key, val]) => {
-        if (val && val.length > 0) {
-          params.set(key, val);
-        } else {
-          params.delete(key);
-        }
-      });
-      return params.toString();
-    },
-    [searchParams]
-  );
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString({ search: searchInput, page: '1' }));
+    updateParams({ search: searchInput });
   };
 
   const handleChannelFilter = (channel: string) => {
-    router.push(pathname + '?' + createQueryString({ channel: channel || null, page: '1' }));
+    updateParams({ channel: channel || null });
   };
 
   const handleStatusFilter = (status: string) => {
-    router.push(pathname + '?' + createQueryString({ status: status || null, page: '1' }));
+    updateParams({ status: status || null });
   };
 
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString({ page: page.toString() }));
-  };
-
-  const columns = [
+  const columns: DataTableColumn<VerificationLog>[] = [
     {
       header: 'Recipient & Candidate',
       cell: (log: VerificationLog) => {
@@ -309,6 +286,7 @@ export function VerificationLogsClientTable({
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage={search ? "No verification logs found matching your query." : "No verification logs recorded yet."}
       />

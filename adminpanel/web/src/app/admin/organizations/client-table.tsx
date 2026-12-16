@@ -1,12 +1,12 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, Organization } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
 export function OrganizationsClientTable({
   initialData,
@@ -15,50 +15,35 @@ export function OrganizationsClientTable({
   initialData: PaginatedResponse<Organization>;
   search: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
-
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      return params.toString();
-    },
-    [searchParams],
-  );
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString('search', searchInput));
+    updateParams({ search: searchInput });
   };
 
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
-  };
-
-  const columns = [
+  const columns: DataTableColumn<Organization>[] = [
     {
       header: 'Name',
+      cellClassName: 'min-w-[160px]',
       cell: (org: Organization) => (
         <div>
-          <Link href={`/admin/organizations/${org.id}`} className="font-medium hover:underline text-blue-600">
+          <Link href={`/admin/organizations/${org.id}`} className="whitespace-nowrap font-medium hover:underline text-blue-600">
             {org.name}
           </Link>
-          <div className="text-xs text-gray-500 font-mono">{org.slug}</div>
+          <div className="text-xs text-gray-500 font-mono whitespace-nowrap">{org.slug}</div>
         </div>
       ),
     },
     {
       header: 'Owner / Phone',
+      cellClassName: 'whitespace-nowrap',
       cell: (org: Organization) => {
         const owner = org.members?.[0]?.user;
         if (!owner) return <span className="text-xs text-gray-400">-</span>;
         return (
-          <div>
+          <div className="whitespace-nowrap">
             <Link href={`/admin/users/${owner.id}`} className="text-sm font-medium text-blue-600 hover:underline">
               {[owner.firstName, owner.lastName].filter(Boolean).join(' ') || 'Owner'}
             </Link>
@@ -69,39 +54,44 @@ export function OrganizationsClientTable({
     },
     {
       header: 'Usage',
+      cellClassName: 'whitespace-nowrap',
       cell: (org: Organization) => (
-        <span className="text-xs text-gray-600">
+        <span className="text-xs text-gray-600 whitespace-nowrap">
           {org._count?.members ?? 0} members • {org._count?.projects ?? 0} projects
         </span>
       ),
     },
     {
       header: 'Subscription',
+      cellClassName: 'whitespace-nowrap',
       cell: (org: Organization) => {
         const sub = org.subscriptions?.[0];
         return sub ? (
           <StatusBadge status={sub.status} />
         ) : (
-          <span className="text-xs text-gray-400">Fallback Trial</span>
+          <span className="text-xs text-gray-400 whitespace-nowrap">Fallback Trial</span>
         );
       },
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (org: Organization) => <StatusBadge status={org.status} />,
     },
     {
       header: 'Created',
+      cellClassName: 'whitespace-nowrap',
       cell: (org: Organization) => (
-        <span suppressHydrationWarning>
+        <span className="whitespace-nowrap" suppressHydrationWarning>
           {new Date(org.createdAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}
         </span>
       ),
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (org: Organization) => (
-        <Link href={`/admin/organizations/${org.id}`} className="text-sm text-blue-600 hover:text-blue-900">
+        <Link href={`/admin/organizations/${org.id}`} className="whitespace-nowrap text-sm font-medium text-blue-600 hover:text-blue-900">
           Manage
         </Link>
       ),
@@ -136,6 +126,7 @@ export function OrganizationsClientTable({
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage={search ? 'No organizations found matching your search.' : 'No organizations found.'}
       />

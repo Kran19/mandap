@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
 import { PaginatedResponse, User } from '@/types';
+import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { UsersClientTable } from './client-table';
 
 export const metadata: Metadata = {
@@ -10,10 +11,11 @@ export const metadata: Metadata = {
 export default async function UsersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; search?: string; status?: string; trialFilter?: string }>;
+  searchParams: Promise<{ page?: string; limit?: string; search?: string; status?: string; trialFilter?: string }>;
 }) {
   const params = await searchParams;
-  const page = parseInt(params.page || '1', 10);
+  const page = parsePositiveInt(params.page, 1);
+  const limit = parsePositiveInt(params.limit, DEFAULT_PAGE_LIMIT, { min: 1, max: 100 });
   const search = params.search || '';
   const status = params.status || '';
   const trialFilter = params.trialFilter || 'ALL';
@@ -24,7 +26,7 @@ export default async function UsersPage({
   try {
     const query = new URLSearchParams();
     query.set('page', page.toString());
-    query.set('limit', '20');
+    query.set('limit', limit.toString());
     if (search) query.set('search', search);
     if (status) query.set('status', status);
     if (trialFilter && trialFilter !== 'ALL') query.set('trialFilter', trialFilter);

@@ -1,12 +1,12 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, User } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search, CalendarPlus, UserPlus, Users, CheckCircle2, X } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 import {
   deleteUser,
   extendUserTrial,
@@ -25,9 +25,7 @@ export function UsersClientTable({
   selectedStatus?: string;
   selectedTrialFilter?: string;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
 
   const [searchInput, setSearchInput] = useState(search);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -58,31 +56,9 @@ export function UsersClientTable({
   const [bulkStatus, setBulkStatus] = useState<'TRIALING' | 'ACTIVE'>('TRIALING');
   const [bulkReason, setBulkReason] = useState('Admin promotional trial extension');
 
-  const createQueryString = useCallback(
-    (updates: Record<string, string>) => {
-      const params = new URLSearchParams(searchParams.toString());
-      Object.entries(updates).forEach(([name, value]) => {
-        if (value && value !== 'ALL') {
-          params.set(name, value);
-        } else {
-          params.delete(name);
-        }
-      });
-      if ('search' in updates || 'status' in updates || 'trialFilter' in updates) {
-        params.delete('page');
-      }
-      return params.toString();
-    },
-    [searchParams],
-  );
-
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString({ search: searchInput }));
-  };
-
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString({ page: page.toString() }));
+    updateParams({ search: searchInput });
   };
 
   const toggleSelect = (id: string) => {
@@ -250,7 +226,7 @@ export function UsersClientTable({
   const pageIds = (initialData?.data || []).map((u) => u.id);
   const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
 
-  const columns = [
+  const columns: DataTableColumn<User>[] = [
     {
       header: (
         <input
@@ -260,7 +236,9 @@ export function UsersClientTable({
           className="h-4 w-4 rounded border-gray-300 text-blue-600"
           title="Select all on page"
         />
-      ) as any,
+      ),
+      headerClassName: 'w-10',
+      cellClassName: 'w-10',
       cell: (user: User) => (
         <input
           type="checkbox"
@@ -272,49 +250,73 @@ export function UsersClientTable({
     },
     {
       header: 'Name',
+      cellClassName: 'min-w-[175px]',
       cell: (user: User) => {
         const name =
           [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Unnamed User';
         return (
-          <div>
+          <div className="space-y-1">
             <Link
               href={`/admin/users/${user.id}`}
-              className="font-medium text-blue-600 hover:underline"
+              className="block whitespace-nowrap font-medium text-blue-600 hover:underline"
             >
               {name}
             </Link>
-            <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-500">
-              {user.mobileVerifiedAt && (
-                <span className="inline-flex items-center gap-0.5 text-emerald-700">
-                  <CheckCircle2 className="w-3 h-3" /> Mobile
-                </span>
-              )}
-              {user.gender && <span>• {user.gender}</span>}
-              {user.aadhaarNumber && <span>• KYC</span>}
-            </div>
+            {(user.mobileVerifiedAt || user.gender || user.aadhaarNumber) && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500">
+                {user.mobileVerifiedAt && (
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 font-medium text-emerald-700">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    Mobile
+                  </span>
+                )}
+                {user.gender && (
+                  <span className="whitespace-nowrap rounded bg-gray-100 px-1.5 py-0.5 text-gray-600">
+                    {user.gender}
+                  </span>
+                )}
+                {user.aadhaarNumber && (
+                  <span className="whitespace-nowrap rounded bg-indigo-50 px-1.5 py-0.5 font-medium text-indigo-700">
+                    KYC
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         );
       },
     },
     {
       header: 'Phone',
+      cellClassName: 'whitespace-nowrap',
       cell: (user: User) => (
-        <span className="font-mono text-sm font-medium text-gray-800">{user.phone || '-'}</span>
+        <span className="font-mono text-sm font-medium text-gray-800 whitespace-nowrap">
+          {user.phone || '-'}
+        </span>
       ),
     },
     {
       header: 'Email',
-      cell: (user: User) => <span className="text-sm text-gray-600">{user.email || '-'}</span>,
+      cellClassName: 'max-w-[230px]',
+      cell: (user: User) => (
+        <span
+          className="block truncate text-sm text-gray-600"
+          title={user.email || undefined}
+        >
+          {user.email || '-'}
+        </span>
+      ),
     },
     {
       header: 'Trial / Subscription',
+      cellClassName: 'whitespace-nowrap',
       cell: (user: User) => {
         const sub = user.subscription;
         if (!sub) return <span className="text-xs text-gray-400">Unknown</span>;
         const isActiveOrTrial = sub.applicationAccess;
         return (
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col gap-1 whitespace-nowrap">
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span
                 className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                   sub.subscriptionStatus === 'ACTIVE'
@@ -327,13 +329,13 @@ export function UsersClientTable({
                 {sub.subscriptionStatus}
               </span>
               {sub.remainingDays > 0 && (
-                <span className="text-xs font-semibold text-gray-700">
+                <span className="text-xs font-semibold text-gray-700 whitespace-nowrap">
                   {sub.remainingDays}d left
                 </span>
               )}
             </div>
             {sub.currentPeriodEnd && (
-              <span className="text-[11px] text-gray-500" suppressHydrationWarning>
+              <span className="text-[11px] text-gray-500 whitespace-nowrap" suppressHydrationWarning>
                 Ends{' '}
                 {new Date(sub.currentPeriodEnd).toLocaleDateString('en-GB', {
                   timeZone: 'Asia/Kolkata',
@@ -347,12 +349,14 @@ export function UsersClientTable({
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (user: User) => <StatusBadge status={user.status} />,
     },
     {
       header: 'Created / Login',
+      cellClassName: 'whitespace-nowrap',
       cell: (user: User) => (
-        <div className="text-xs text-gray-600" suppressHydrationWarning>
+        <div className="text-xs text-gray-600 whitespace-nowrap space-y-0.5" suppressHydrationWarning>
           <div>
             Reg: {new Date(user.createdAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}
           </div>
@@ -367,21 +371,22 @@ export function UsersClientTable({
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (user: User) => (
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 whitespace-nowrap">
           <button
             type="button"
             onClick={() => handleQuickExtend(user, 14)}
             disabled={extendingId === user.id || deletingId === user.id}
-            className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-1 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-amber-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
             title="Add 14 more days of trial"
           >
-            <CalendarPlus className="h-3.5 w-3.5" />
+            <CalendarPlus className="h-3.5 w-3.5 shrink-0" />
             {extendingId === user.id ? 'Adding...' : '+14d Trial'}
           </button>
           <Link
             href={`/admin/users/${user.id}`}
-            className="text-sm text-blue-600 hover:text-blue-900 font-medium"
+            className="shrink-0 whitespace-nowrap text-sm text-blue-600 hover:text-blue-900 font-medium"
           >
             Manage
           </Link>
@@ -389,7 +394,7 @@ export function UsersClientTable({
             type="button"
             onClick={() => handleDeleteUser(user)}
             disabled={deletingId === user.id || extendingId === user.id}
-            className="text-sm text-red-600 hover:text-red-900 font-medium disabled:opacity-50"
+            className="shrink-0 whitespace-nowrap text-sm text-red-600 hover:text-red-900 font-medium disabled:opacity-50"
           >
             {deletingId === user.id ? 'Deleting...' : 'Delete'}
           </button>
@@ -444,9 +449,7 @@ export function UsersClientTable({
 
           <select
             value={selectedStatus}
-            onChange={(e) =>
-              router.push(pathname + '?' + createQueryString({ status: e.target.value }))
-            }
+            onChange={(e) => updateParams({ status: e.target.value })}
             className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700"
           >
             <option value="">All Account Status</option>
@@ -456,9 +459,7 @@ export function UsersClientTable({
 
           <select
             value={selectedTrialFilter}
-            onChange={(e) =>
-              router.push(pathname + '?' + createQueryString({ trialFilter: e.target.value }))
-            }
+            onChange={(e) => updateParams({ trialFilter: e.target.value })}
             className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700"
           >
             <option value="ALL">All Plans / Trials</option>
@@ -503,6 +504,7 @@ export function UsersClientTable({
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage={search ? 'No users found matching your search.' : 'No users found.'}
       />

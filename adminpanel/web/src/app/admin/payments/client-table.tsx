@@ -1,12 +1,12 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, AdminPaymentRow } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 import { createRefundAction } from './actions';
 
 export function PaymentsClientTable({
@@ -20,25 +20,10 @@ export function PaymentsClientTable({
   selectedStatus?: string;
   canRefund: boolean;
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
+  const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-
-  const createQueryString = useCallback(
-    (updates: Record<string, string>) => {
-      const params = new URLSearchParams(searchParams.toString());
-      Object.entries(updates).forEach(([k, v]) => {
-        if (v) params.set(k, v);
-        else params.delete(k);
-      });
-      if ('search' in updates || 'status' in updates) params.delete('page');
-      return params.toString();
-    },
-    [searchParams],
-  );
 
   const handleRefund = async (p: AdminPaymentRow) => {
     const amount = parseFloat(p.amount);
@@ -54,11 +39,12 @@ export function PaymentsClientTable({
     setRefundingId(null);
   };
 
-  const columns = [
+  const columns: DataTableColumn<AdminPaymentRow>[] = [
     {
       header: 'Payment ID',
+      cellClassName: 'whitespace-nowrap',
       cell: (p: AdminPaymentRow) => (
-        <div>
+        <div className="whitespace-nowrap">
           <div className="font-mono text-xs font-semibold text-gray-900">{p.providerPaymentId || p.id}</div>
           <div className="text-xs text-gray-500">Order: {p.order?.orderNumber || p.orderId}</div>
         </div>
@@ -66,11 +52,12 @@ export function PaymentsClientTable({
     },
     {
       header: 'Customer',
+      cellClassName: 'whitespace-nowrap',
       cell: (p: AdminPaymentRow) => {
         const u = p.order?.user;
         if (!u) return <span className="text-xs text-gray-500">{p.organization?.name || '-'}</span>;
         return (
-          <div>
+          <div className="whitespace-nowrap">
             <Link href={`/admin/users/${u.id}`} className="text-sm font-medium text-blue-600 hover:underline">
               {[u.firstName, u.lastName].filter(Boolean).join(' ') || 'User'}
             </Link>
@@ -81,33 +68,37 @@ export function PaymentsClientTable({
     },
     {
       header: 'Amount',
+      cellClassName: 'whitespace-nowrap',
       cell: (p: AdminPaymentRow) => (
-        <span className="text-sm font-semibold text-gray-900">
+        <span className="text-sm font-semibold text-gray-900 whitespace-nowrap">
           {p.currency} {p.amount}
         </span>
       ),
     },
     {
       header: 'Status',
+      cellClassName: 'whitespace-nowrap',
       cell: (p: AdminPaymentRow) => <StatusBadge status={p.status} />,
     },
     {
       header: 'Paid At (IST)',
+      cellClassName: 'whitespace-nowrap',
       cell: (p: AdminPaymentRow) => (
-        <span className="text-xs text-gray-600" suppressHydrationWarning>
+        <span className="text-xs text-gray-600 whitespace-nowrap" suppressHydrationWarning>
           {new Date(p.paidAt || p.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
         </span>
       ),
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (p: AdminPaymentRow) =>
         canRefund && (p.status === 'SUCCESSFUL' || p.status === 'PARTIALLY_REFUNDED') ? (
           <button
             type="button"
             disabled={refundingId === p.id}
             onClick={() => handleRefund(p)}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-900 disabled:opacity-50"
+            className="whitespace-nowrap text-xs font-semibold text-indigo-600 hover:text-indigo-900 disabled:opacity-50"
           >
             {refundingId === p.id ? 'Refunding...' : 'Refund Full'}
           </button>
@@ -123,7 +114,7 @@ export function PaymentsClientTable({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          router.push(pathname + '?' + createQueryString({ search: searchInput }));
+          updateParams({ search: searchInput });
         }}
         className="flex flex-wrap gap-2 max-w-2xl"
       >
@@ -139,7 +130,7 @@ export function PaymentsClientTable({
         </div>
         <select
           value={selectedStatus}
-          onChange={(e) => router.push(pathname + '?' + createQueryString({ status: e.target.value }))}
+          onChange={(e) => updateParams({ status: e.target.value })}
           className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm"
         >
           <option value="">All Statuses</option>
@@ -148,7 +139,7 @@ export function PaymentsClientTable({
           <option value="FAILED">FAILED</option>
           <option value="REFUNDED">REFUNDED</option>
         </select>
-        <button type="submit" className="rounded-md bg-white px-3 py-2 text-sm font-semibold ring-1 ring-gray-300">
+        <button type="submit" className="rounded-md bg-white px-3 py-2 text-sm font-semibold ring-1 ring-gray-300 hover:bg-gray-50">
           Search
         </button>
       </form>
@@ -157,7 +148,8 @@ export function PaymentsClientTable({
         data={initialData?.data || []}
         columns={columns}
         pagination={initialData?.meta}
-        onPageChange={(page) => router.push(pathname + '?' + createQueryString({ page: String(page) }))}
+        onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
         emptyMessage="No payments found."
       />

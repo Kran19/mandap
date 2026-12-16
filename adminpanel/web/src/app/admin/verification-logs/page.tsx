@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
 import { VerificationLogsResponse } from '@/types';
+import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { VerificationLogsClientTable } from './client-table';
 import { ShieldCheck } from 'lucide-react';
 
@@ -11,10 +12,11 @@ export const metadata: Metadata = {
 export default async function VerificationLogsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; search?: string; channel?: string; status?: string }>;
+  searchParams: Promise<{ page?: string; limit?: string; search?: string; channel?: string; status?: string }>;
 }) {
   const params = await searchParams;
-  const page = parseInt(params.page || '1', 10);
+  const page = parsePositiveInt(params.page, 1);
+  const limit = parsePositiveInt(params.limit, DEFAULT_PAGE_LIMIT, { min: 1, max: 100 });
   const search = params.search || '';
   const channel = params.channel || '';
   const status = params.status || '';
@@ -23,7 +25,7 @@ export default async function VerificationLogsPage({
   let errorMsg: string | null = null;
 
   try {
-    const query = new URLSearchParams({ page: page.toString(), limit: '20' });
+    const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
     if (search) query.set('search', search);
     if (channel) query.set('channel', channel);
     if (status) query.set('status', status);

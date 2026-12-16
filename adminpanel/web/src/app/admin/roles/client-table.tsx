@@ -1,44 +1,28 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, AdminRoleModel } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
-export function RolesClientTable({ initialData, search }: { initialData: PaginatedResponse<AdminRoleModel>, search: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  
+export function RolesClientTable({ initialData, search }: { initialData: PaginatedResponse<AdminRoleModel>; search: string }) {
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
-
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      return params.toString();
-    },
-    [searchParams]
-  );
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString('search', searchInput));
+    updateParams({ search: searchInput });
   };
 
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
-  };
-
-  const columns = [
+  const columns: DataTableColumn<AdminRoleModel>[] = [
     {
       header: 'Name',
+      cellClassName: 'whitespace-nowrap',
       cell: (role: AdminRoleModel) => (
-        <div className="font-medium text-gray-900">
+        <div className="font-medium text-gray-900 whitespace-nowrap">
           <Link href={`/admin/roles/${role.id}`} className="hover:underline text-blue-600">
             {role.name}
           </Link>
@@ -46,18 +30,20 @@ export function RolesClientTable({ initialData, search }: { initialData: Paginat
       ),
     },
     { header: 'Description', accessorKey: 'description' as keyof AdminRoleModel },
-    { 
-      header: 'Status', 
-      cell: (role: AdminRoleModel) => <StatusBadge status={role.isActive ? 'ACTIVE' : 'INACTIVE'} />
+    {
+      header: 'Status',
+      cellClassName: 'whitespace-nowrap',
+      cell: (role: AdminRoleModel) => <StatusBadge status={role.isActive ? 'ACTIVE' : 'INACTIVE'} />,
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (role: AdminRoleModel) => (
-        <Link href={`/admin/roles/${role.id}`} className="text-sm text-blue-600 hover:text-blue-900">
+        <Link href={`/admin/roles/${role.id}`} className="whitespace-nowrap text-sm font-medium text-blue-600 hover:text-blue-900">
           Edit
         </Link>
       ),
-    }
+    },
   ];
 
   return (
@@ -88,8 +74,9 @@ export function RolesClientTable({ initialData, search }: { initialData: Paginat
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
-        emptyMessage={search ? "No roles found matching your search." : "No roles found."}
+        emptyMessage={search ? 'No roles found matching your search.' : 'No roles found.'}
       />
     </div>
   );

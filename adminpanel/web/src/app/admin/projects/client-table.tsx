@@ -1,65 +1,56 @@
 'use client';
 
-import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { PaginatedResponse, Project } from '@/types';
-import { DataTable } from '@/components/tables/DataTable';
+import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { useTableQueryParams } from '@/lib/use-table-query';
 
-export function ProjectsClientTable({ initialData, search }: { initialData: PaginatedResponse<Project>, search: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  
+export function ProjectsClientTable({ initialData, search }: { initialData: PaginatedResponse<Project>; search: string }) {
+  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
   const [searchInput, setSearchInput] = useState(search);
-
-  const createQueryString = useCallback(
-    (name: string, value: string) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (value) params.set(name, value);
-      else params.delete(name);
-      return params.toString();
-    },
-    [searchParams]
-  );
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    router.push(pathname + '?' + createQueryString('search', searchInput));
+    updateParams({ search: searchInput });
   };
 
-  const handlePageChange = (page: number) => {
-    router.push(pathname + '?' + createQueryString('page', page.toString()));
-  };
-
-  const columns = [
+  const columns: DataTableColumn<Project>[] = [
     {
       header: 'Name',
+      cellClassName: 'whitespace-nowrap',
       cell: (project: Project) => (
-        <div className="font-medium text-gray-900">
+        <div className="font-medium text-gray-900 whitespace-nowrap">
           <Link href={`/admin/projects/${project.id}`} className="hover:underline text-blue-600">
             {project.name}
           </Link>
         </div>
       ),
     },
-    { 
-      header: 'Organization', 
-      cell: (project: Project) => project.organization?.name || '-'
+    {
+      header: 'Organization',
+      cellClassName: 'whitespace-nowrap',
+      cell: (project: Project) => <span className="whitespace-nowrap">{project.organization?.name || '-'}</span>,
     },
     {
       header: 'Created',
-      cell: (project: Project) => new Date(project.createdAt).toLocaleDateString('en-GB'),
+      cellClassName: 'whitespace-nowrap',
+      cell: (project: Project) => (
+        <span className="whitespace-nowrap" suppressHydrationWarning>
+          {new Date(project.createdAt).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' })}
+        </span>
+      ),
     },
     {
       header: 'Actions',
+      cellClassName: 'whitespace-nowrap',
       cell: (project: Project) => (
-        <Link href={`/admin/projects/${project.id}`} className="text-sm text-blue-600 hover:text-blue-900">
+        <Link href={`/admin/projects/${project.id}`} className="whitespace-nowrap text-sm font-medium text-blue-600 hover:text-blue-900">
           View
         </Link>
       ),
-    }
+    },
   ];
 
   return (
@@ -90,8 +81,9 @@ export function ProjectsClientTable({ initialData, search }: { initialData: Pagi
         columns={columns}
         pagination={initialData?.meta}
         onPageChange={handlePageChange}
+        onLimitChange={handleLimitChange}
         rowKey={(row) => row.id}
-        emptyMessage={search ? "No projects found matching your search." : "No projects found."}
+        emptyMessage={search ? 'No projects found matching your search.' : 'No projects found.'}
       />
     </div>
   );

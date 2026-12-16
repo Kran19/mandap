@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma.service.js';
 import * as crypto from 'crypto';
@@ -13,8 +13,14 @@ export class TrialEligibilityService {
     private prisma: PrismaService,
   ) {
     const configuredSecret = this.configService.get<string>('TRIAL_HMAC_SECRET');
-    if (!configuredSecret && process.env.NODE_ENV === 'production') {
-      this.logger.warn('TRIAL_HMAC_SECRET is not configured in production; set a dedicated secret in environment variables.');
+    const strict = this.configService.get<string>('REQUIRE_STRICT_ENV') === 'true';
+    if (!configuredSecret) {
+      if (strict) {
+        throw new InternalServerErrorException('TRIAL_HMAC_SECRET must be set when REQUIRE_STRICT_ENV=true.');
+      }
+      if (process.env.NODE_ENV === 'production') {
+        this.logger.warn('TRIAL_HMAC_SECRET is not configured in production; set a dedicated secret in environment variables.');
+      }
     }
     this.hmacSecret = configuredSecret || 'dev_secret_do_not_use_in_prod';
   }

@@ -14,8 +14,14 @@ export class DltSmsProvider implements SmsProvider {
   private readonly route = process.env.DLT_ROUTE || 'TRANS';
 
   constructor() {
-    if (process.env.NODE_ENV === 'production' && (!process.env.DLT_APIKEY || !process.env.DLT_USERNAME)) {
-      this.logger.warn('DLT_USERNAME / DLT_APIKEY not set in environment; configure explicit credentials in .env.');
+    const strict = process.env.REQUIRE_STRICT_ENV === 'true';
+    if (!process.env.DLT_APIKEY || !process.env.DLT_USERNAME) {
+      if (strict) {
+        throw new Error('DLT_USERNAME and DLT_APIKEY must be set when REQUIRE_STRICT_ENV=true.');
+      }
+      if (process.env.NODE_ENV === 'production') {
+        this.logger.warn('DLT_USERNAME / DLT_APIKEY not set in environment; configure explicit credentials in .env.');
+      }
     }
   }
 

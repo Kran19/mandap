@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, Inject, Optional, UnauthorizedException, BadRequestException, ConflictException, HttpException, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '../prisma.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { RegisterDto } from './dto/register.dto.js';
@@ -9,18 +9,101 @@ import * as crypto from 'crypto';
 import { UserStatus, VerificationPurpose } from '@prisma/client';
 import { normalizePhone } from '../utils/phone.util.js';
 import { OtpService } from './otp.service.js';
+import { REDIS_CLIENT } from '../redis/redis.module.js';
+import type { Redis } from 'ioredis';
 
 export interface TokenPayload {
   sub: string;
 }
 
+const MAX_LOGIN_FAILURES = 10;
+const LOGIN_LOCK_WINDOW_SECONDS = 15 * 60;
+const MAX_FALLBACK_LOCK_ENTRIES = 5000;
+
 @Injectable()
 export class AuthService {
+  private readonly loginFailFallback = new Map<string, { count: number; expiresAt: number }>();
+
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
     private otpService: OtpService,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
+
+  private async ensureNotLocked(identifier: string): Promise<void> {
+    const key = `login_fail:${identifier}`;
+    let failures = 0;
+
+    if (this.redis) {
+      try {
+        const raw = await this.redis.get(key);
+        failures = raw ? Number.parseInt(raw, 10) || 0 : 0;
+      } catch {
+        const local = this.loginFailFallback.get(key);
+        failures = local && local.expiresAt > Date.now() ? local.count : 0;
+      }
+    } else {
+      const local = this.loginFailFallback.get(key);
+      failures = local && local.expiresAt > Date.now() ? local.count : 0;
+    }
+
+    if (failures >= MAX_LOGIN_FAILURES) {
+      throw new HttpException(
+        'Too many failed login attempts for this account. Please try again in 15 minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+  }
+
+  private async recordFailedLogin(identifier: string): Promise<void> {
+    const key = `login_fail:${identifier}`;
+    if (this.redis) {
+      try {
+        const count = await this.redis.incr(key);
+        if (count === 1) {
+          await this.redis.expire(key, LOGIN_LOCK_WINDOW_SECONDS);
+        }
+        return;
+      } catch {
+        // Fall through to bounded in-memory tracking
+      }
+    }
+
+    const now = Date.now();
+    if (this.loginFailFallback.size >= MAX_FALLBACK_LOCK_ENTRIES) {
+      for (const [k, entry] of this.loginFailFallback.entries()) {
+        if (entry.expiresAt <= now) this.loginFailFallback.delete(k);
+      }
+      if (this.loginFailFallback.size >= MAX_FALLBACK_LOCK_ENTRIES) {
+        const oldest = this.loginFailFallback.keys().next().value;
+        if (oldest !== undefined) this.loginFailFallback.delete(oldest);
+      }
+    }
+
+    const existing = this.loginFailFallback.get(key);
+    if (!existing || existing.expiresAt <= now) {
+      this.loginFailFallback.set(key, {
+        count: 1,
+        expiresAt: now + LOGIN_LOCK_WINDOW_SECONDS * 1000,
+      });
+    } else {
+      existing.count += 1;
+      this.loginFailFallback.set(key, existing);
+    }
+  }
+
+  private async clearFailedLogins(identifier: string): Promise<void> {
+    const key = `login_fail:${identifier}`;
+    this.loginFailFallback.delete(key);
+    if (this.redis) {
+      try {
+        await this.redis.del(key);
+      } catch {
+        // Ignore Redis error on cleanup
+      }
+    }
+  }
 
   async register(dto: RegisterDto) {
     const email = dto.email?.trim() ? dto.email.trim().toLowerCase() : undefined;
@@ -96,26 +179,35 @@ export class AuthService {
 
   async login(dto: LoginDto) {
     let user;
-    
+    let identifier: string;
+
     if (dto.phone) {
       const phone = normalizePhone(dto.phone);
+      identifier = `phone:${phone}`;
+      await this.ensureNotLocked(identifier);
       user = await this.prisma.user.findUnique({ where: { phone } });
     } else if (dto.email) {
       const email = dto.email.trim().toLowerCase();
+      identifier = `email:${email}`;
+      await this.ensureNotLocked(identifier);
       user = await this.prisma.user.findUnique({ where: { email } });
     } else {
       throw new BadRequestException('Provide phone or email to login.');
     }
 
     if (!user || user.status !== UserStatus.ACTIVE) {
+      await this.recordFailedLogin(identifier);
       // Do not reveal whether account exists vs bad password/status
       throw new UnauthorizedException('Invalid credentials.');
     }
 
     const passwordMatches = await argon2.verify(user.passwordHash, dto.password);
     if (!passwordMatches) {
+      await this.recordFailedLogin(identifier);
       throw new UnauthorizedException('Invalid credentials.');
     }
+
+    await this.clearFailedLogins(identifier);
 
     if (user.phone) {
       // Phone OTP challenge via DLT

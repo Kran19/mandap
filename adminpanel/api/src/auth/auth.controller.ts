@@ -29,6 +29,15 @@ const ALLOWED_UPLOAD_MIME_EXTENSIONS: Record<string, string> = {
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
+function maskAadhaar(aadhaar: string | null | undefined): string | null {
+  if (!aadhaar) return null;
+  const digits = aadhaar.replace(/[^0-9]/g, '');
+  if (digits.length >= 4) {
+    return `XXXX-XXXX-${digits.slice(-4)}`;
+  }
+  return 'XXXX';
+}
+
 function detectMagicBytes(buffer: Buffer): { mime: string; ext: string } | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return { mime: 'image/jpeg', ext: '.jpg' };
@@ -150,7 +159,7 @@ export class AuthController {
       firstName: user.firstName ?? '',
       lastName: user.lastName ?? '',
       gender: user.gender ?? null,
-      aadhaarNumber: user.aadhaarNumber ?? null,
+      aadhaarNumber: maskAadhaar(user.aadhaarNumber),
       status: user.status,
       emailVerified: user.email ? (user.emailVerifiedAt != null) : true,
       mobileVerified: user.mobileVerifiedAt != null,

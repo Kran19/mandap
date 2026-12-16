@@ -47,6 +47,7 @@ services:
       DLT_APIKEY: "${DLT_APIKEY:-}"
       RESEND_API_KEY: "${RESEND_API_KEY:-}"
       EMAIL_FROM: "${EMAIL_FROM:-}"
+      REQUIRE_STRICT_ENV: "${REQUIRE_STRICT_ENV:-false}"
     depends_on:
       - db
       - redis

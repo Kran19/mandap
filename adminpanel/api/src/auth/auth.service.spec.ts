@@ -5,7 +5,8 @@ import { JwtService } from '@nestjs/jwt';
 import { OtpService } from './otp.service.js';
 import { UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
-import { UnauthorizedException } from '@nestjs/common';
+import { HttpException, UnauthorizedException } from '@nestjs/common';
+import { REDIS_CLIENT } from '../redis/redis.module.js';
 import { vi } from 'vitest';
 
 vi.mock('argon2', () => ({
@@ -99,6 +100,30 @@ describe('AuthService', () => {
 
       await expect(service.login({ phone: '+14155552671', password: 'password' }))
         .rejects.toThrow(UnauthorizedException);
+    });
+    it('should lock account login after 10 consecutive failed password attempts', async () => {
+      const mockRedis = {
+        get: vi.fn().mockResolvedValue('10'),
+        incr: vi.fn(),
+        expire: vi.fn(),
+        del: vi.fn(),
+      };
+
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          AuthService,
+          { provide: PrismaService, useValue: mockPrisma },
+          { provide: JwtService, useValue: mockJwt },
+          { provide: OtpService, useValue: mockOtp },
+          { provide: REDIS_CLIENT, useValue: mockRedis },
+        ],
+      }).compile();
+
+      const lockedService = module.get<AuthService>(AuthService);
+      await expect(
+        lockedService.login({ phone: '+14155552671', password: 'wrong' }),
+      ).rejects.toThrow(HttpException);
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
     });
   });
 

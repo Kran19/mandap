@@ -50,6 +50,17 @@ import type { Redis } from 'ioredis';
         TEST_OTP_PHONES: Joi.string().allow('').optional(),
         RESEND_API_KEY: Joi.string().allow('').optional(),
         EMAIL_FROM: Joi.string().allow('').optional(),
+        REQUIRE_STRICT_ENV: Joi.string().valid('true', 'false').allow('').optional(),
+        DLT_USERNAME: Joi.when('REQUIRE_STRICT_ENV', {
+          is: 'true',
+          then: Joi.string().min(1).required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
+        DLT_APIKEY: Joi.when('REQUIRE_STRICT_ENV', {
+          is: 'true',
+          then: Joi.string().min(1).required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
       }),
     }),
     PrismaModule,

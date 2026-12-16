@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { randomUUID } from 'crypto';
 import Joi from 'joi';
@@ -8,7 +8,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { PrismaModule } from './prisma.module.js';
 import { AuthModule } from './auth/auth.module.js';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { PrismaClientExceptionFilter } from './common/filters/prisma-client-exception.filter.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { AdminModule } from './admin/admin.module.js';
@@ -17,7 +17,9 @@ import { ProjectsModule } from './projects/projects.module.js';
 import { TerminusModule } from '@nestjs/terminus';
 import { HealthController } from './common/health.controller.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
-import { RedisModule } from './redis/redis.module.js';
+import { REDIS_CLIENT, RedisModule } from './redis/redis.module.js';
+import { RedisThrottlerStorage } from './redis/redis-throttler.storage.js';
+import type { Redis } from 'ioredis';
 
 @Module({
   imports: [
@@ -28,8 +30,23 @@ import { RedisModule } from './redis/redis.module.js';
         PORT: Joi.number().default(3001),
         DATABASE_URL: Joi.string().required(),
         JWT_SECRET: Joi.string().required(),
+        JWT_ACCESS_SECRET: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(16).required(),
+          otherwise: Joi.string().optional(),
+        }),
+        JWT_REFRESH_SECRET: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(16).required(),
+          otherwise: Joi.string().optional(),
+        }),
         JWT_EXPIRATION_TIME: Joi.string().default('15m'),
         FRONTEND_URL: Joi.string().required(),
+        CORS_ORIGINS: Joi.string().allow('').optional(),
+        REDIS_URL: Joi.string().allow('').optional(),
+        TRIAL_HMAC_SECRET: Joi.string().allow('').optional(),
+        ALLOW_TEST_OTP_BYPASS: Joi.string().valid('true', 'false').allow('').optional(),
+        TEST_OTP_PHONES: Joi.string().allow('').optional(),
       }),
     }),
     PrismaModule,
@@ -42,23 +59,20 @@ import { RedisModule } from './redis/redis.module.js';
         genReqId: (req) => req.headers['x-request-id'] || randomUUID(),
       },
     }),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60000,
-        limit: 500, // increased for dev: hot-reload causes many rapid GETs
-      },
-      {
-        name: 'auth',
-        ttl: 900000, // 15 mins
-        limit: 10,
-      },
-      {
-        name: 'versions',
-        ttl: 60000, // 1 min
-        limit: 200, // increased so project loads don't 429 during dev
-      }
-    ]),
+    ThrottlerModule.forRootAsync({
+      imports: [RedisModule],
+      inject: [REDIS_CLIENT],
+      useFactory: (redis: Redis) => ({
+        storage: new RedisThrottlerStorage(redis),
+        throttlers: [
+          {
+            name: 'default',
+            ttl: 60000,
+            limit: process.env.NODE_ENV === 'production' ? 120 : 500,
+          },
+        ],
+      }),
+    }),
     OrganizationsModule,
     AdminModule,
     BillingModule,
@@ -68,6 +82,10 @@ import { RedisModule } from './redis/redis.module.js';
   controllers: [AppController, HealthController],
   providers: [
     AppService,
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
     {
       provide: APP_FILTER,
       useClass: AllExceptionsFilter,

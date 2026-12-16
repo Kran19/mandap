@@ -6,7 +6,7 @@ const API_URL = process.env.API_URL || 'http://localhost:3000';
 
 class ApiException extends Error {
   public status: number;
-  public details?: any;
+  public details?: unknown;
 
   constructor(error: ApiError) {
     super(error.message);
@@ -30,7 +30,7 @@ export async function clearAuthCookies() {
     const cookieStore = await cookies();
     cookieStore.delete('accessToken');
     cookieStore.delete('refreshToken');
-  } catch (e) {
+  } catch {
     // Ignore error in Server Components where cookies are read-only
   }
 }
@@ -51,28 +51,27 @@ export async function setAuthCookies(accessToken: string, refreshToken: string) 
       sameSite: 'lax',
       path: '/',
     });
-  } catch (e) {
+  } catch {
     // Ignore error in Server Components where cookies are read-only
   }
 }
 
-// Global flag to prevent concurrent refresh races (basic implementation for server-side fetches)
-let isRefreshing = false;
-let refreshPromise: Promise<boolean> | null = null;
+// Deduplicate concurrent refreshes per refresh token so sessions stay isolated across requests
+const activeRefreshes = new Map<string, Promise<boolean>>();
 
 async function handleTokenRefresh(): Promise<boolean> {
-  if (isRefreshing && refreshPromise) {
-    return refreshPromise;
+  const refreshToken = await getRefreshToken();
+  if (!refreshToken) {
+    return false;
   }
 
-  isRefreshing = true;
-  refreshPromise = (async () => {
-    try {
-      const refreshToken = await getRefreshToken();
-      if (!refreshToken) {
-        return false;
-      }
+  const existing = activeRefreshes.get(refreshToken);
+  if (existing) {
+    return existing;
+  }
 
+  const refreshJob = (async () => {
+    try {
       const res = await fetch(`${API_URL}/api/v1/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -87,16 +86,16 @@ async function handleTokenRefresh(): Promise<boolean> {
       const data = await res.json();
       await setAuthCookies(data.accessToken, data.refreshToken);
       return true;
-    } catch (error) {
+    } catch {
       await clearAuthCookies();
       return false;
     } finally {
-      isRefreshing = false;
-      refreshPromise = null;
+      activeRefreshes.delete(refreshToken);
     }
   })();
 
-  return refreshPromise;
+  activeRefreshes.set(refreshToken, refreshJob);
+  return refreshJob;
 }
 
 export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {

@@ -3,8 +3,9 @@ import { OtpService } from './otp.service.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
 import { EmailVerificationProvider } from './email/email-verification.provider.js';
 import { PrismaService } from '../prisma.service.js';
-import { UnauthorizedException, TooManyRequestsException } from '@nestjs/common';
+import { UnauthorizedException, HttpException } from '@nestjs/common';
 import * as argon2 from 'argon2';
+import { VerificationChannel, VerificationPurpose, VerificationStatus } from '@prisma/client';
 import { vi } from 'vitest';
 
 vi.mock('argon2', () => ({
@@ -16,6 +17,7 @@ describe('OtpService', () => {
   let service: OtpService;
   let mockRedis: any;
   let mockSms: any;
+  let mockPrisma: any;
 
   beforeEach(async () => {
     mockRedis = {
@@ -33,10 +35,11 @@ describe('OtpService', () => {
       sendVerificationEmail: vi.fn().mockResolvedValue({ success: true, messageId: 'email_1' }),
     };
 
-    const mockPrisma = {
+    mockPrisma = {
       verificationLog: {
         create: vi.fn().mockResolvedValue({ id: 'v1' }),
         update: vi.fn().mockResolvedValue({ id: 'v1' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUnique: vi.fn(),
         findFirst: vi.fn(),
       },
@@ -137,12 +140,94 @@ describe('OtpService', () => {
       expect(updatedData.attemptCount).toBe(1);
     });
 
-    it('should throw TooManyRequestsException if attemptCount is already at max', async () => {
+    it('should throw HttpException 429 if attemptCount is already at max', async () => {
       mockRedis.get.mockResolvedValue(JSON.stringify({ ...validData, attemptCount: 5 }));
 
-      await expect(service.verifyOtp('challenge_123', '123456')).rejects.toThrow(TooManyRequestsException);
+      await expect(service.verifyOtp('challenge_123', '123456')).rejects.toThrow(HttpException);
       
       // Shouldn't even verify the hash
+      expect(argon2.verify).not.toHaveBeenCalled();
+    });
+
+    it('should reject DB fallback when VerificationLog status is already VERIFIED', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockPrisma.verificationLog.findUnique.mockResolvedValue({
+        id: 'challenge_123',
+        userId: 'u1',
+        codeHash: 'hashed_otp',
+        attempts: 1,
+        status: VerificationStatus.VERIFIED,
+        purpose: VerificationPurpose.LOGIN,
+        expiresAt: new Date(Date.now() + 300000),
+      });
+
+      await expect(service.verifyOtp('challenge_123', '123456')).rejects.toThrow(UnauthorizedException);
+      expect(argon2.verify).not.toHaveBeenCalled();
+    });
+
+    it('should reject OTP challenge when expectedPurpose does not match', async () => {
+      mockRedis.get.mockResolvedValue(
+        JSON.stringify({ ...validData, purpose: VerificationPurpose.LOGIN }),
+      );
+
+      await expect(
+        service.verifyOtp('challenge_123', '123456', VerificationPurpose.PASSWORD_RESET),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(argon2.verify).not.toHaveBeenCalled();
+    });
+
+    it('should reject PASSWORD_RESET OTP when verified without expectedPurpose (login path)', async () => {
+      mockRedis.get.mockResolvedValue(
+        JSON.stringify({ ...validData, purpose: VerificationPurpose.PASSWORD_RESET }),
+      );
+
+      await expect(service.verifyOtp('challenge_123', '123456')).rejects.toThrow(UnauthorizedException);
+      expect(argon2.verify).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('verifyEmailCode & verifyMobileCode attempt limits', () => {
+    it('should block verifyEmailCode once MAX_ATTEMPTS is reached', async () => {
+      mockPrisma.verificationLog.findFirst.mockResolvedValue({
+        id: 'log_email_1',
+        userId: 'u1',
+        channel: VerificationChannel.EMAIL,
+        status: VerificationStatus.PENDING,
+        codeHash: 'hashed',
+        attempts: 5,
+        expiresAt: new Date(Date.now() + 60000),
+      });
+
+      await expect(service.verifyEmailCode('u1', '654321')).rejects.toThrow(HttpException);
+      expect(argon2.verify).not.toHaveBeenCalled();
+      expect(mockPrisma.verificationLog.update).toHaveBeenCalledWith({
+        where: { id: 'log_email_1' },
+        data: { status: VerificationStatus.FAILED },
+      });
+    });
+
+    it('should scope verifyMobileCode lookup to identifier phone and block at MAX_ATTEMPTS', async () => {
+      mockPrisma.verificationLog.findFirst.mockResolvedValue({
+        id: 'log_sms_1',
+        userId: 'u1',
+        identifier: '+919876543210',
+        channel: VerificationChannel.SMS,
+        status: VerificationStatus.PENDING,
+        codeHash: 'hashed',
+        attempts: 5,
+        expiresAt: new Date(Date.now() + 60000),
+      });
+
+      await expect(service.verifyMobileCode('u1', '+919876543210', '654321')).rejects.toThrow(HttpException);
+      expect(mockPrisma.verificationLog.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            userId: 'u1',
+            identifier: '+919876543210',
+            channel: VerificationChannel.SMS,
+          }),
+        }),
+      );
       expect(argon2.verify).not.toHaveBeenCalled();
     });
   });

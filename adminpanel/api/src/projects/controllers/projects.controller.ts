@@ -1,5 +1,5 @@
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards } from '@nestjs/common';
-import { ProjectsService, CreateProjectDto, UpdateProjectDto } from '../services/projects.service.js';
+import { ProjectsService, CreateProjectBodyDto, UpdateProjectDto } from '../services/projects.service.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { OrgRoleGuard, RequireOrgRole } from '../../auth/guards/org-role.guard.js';
 import { MembershipRole } from '@prisma/client';
@@ -15,7 +15,7 @@ export class ProjectsController {
   async create(
     @CurrentUser() user: any,
     @Param('orgId') orgId: string,
-    @Body() dto: Omit<CreateProjectDto, 'organizationId'>,
+    @Body() dto: CreateProjectBodyDto,
   ) {
     return this.projectsService.create(user.id, orgId, { ...dto, organizationId: orgId });
   }

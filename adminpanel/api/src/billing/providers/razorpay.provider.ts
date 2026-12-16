@@ -91,6 +91,14 @@ export class RazorpayProvider implements PaymentProvider {
     };
   }
 
+  private constantTimeEqual(a: string, b: string): boolean {
+    if (!a || !b) return false;
+    const bufA = Buffer.from(a, 'utf8');
+    const bufB = Buffer.from(b, 'utf8');
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  }
+
   verifyPayment(params: VerifyPaymentParams): boolean {
     const key_secret = this.configService.get<string>('RAZORPAY_KEY_SECRET');
     if (!key_secret) return false;
@@ -101,7 +109,7 @@ export class RazorpayProvider implements PaymentProvider {
       .update(body.toString())
       .digest('hex');
 
-    return expectedSignature === params.signature;
+    return this.constantTimeEqual(expectedSignature, params.signature);
   }
 
   verifyWebhookSignature(body: string, signature: string): boolean {
@@ -113,7 +121,7 @@ export class RazorpayProvider implements PaymentProvider {
       .update(body)
       .digest('hex');
 
-    return expectedSignature === signature;
+    return this.constantTimeEqual(expectedSignature, signature);
   }
 
   async fetchPayment(paymentId: string): Promise<ProviderPayment> {

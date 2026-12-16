@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { randomInt } from 'crypto';
 
 export interface EmailSendResult {
   success: boolean;
@@ -13,23 +14,24 @@ export class EmailVerificationProvider {
 
   async sendVerificationEmail(email: string, code: string, candidateName?: string): Promise<EmailSendResult> {
     const name = candidateName?.trim() || 'Candidate';
-    this.logger.log(`[EMAIL VERIFICATION] Sending verification code to: ${email} | Code: ${code}`);
+    if (process.env.NODE_ENV !== 'production') {
+      this.logger.log(`[EMAIL VERIFICATION] Sending verification code to: ${email} | Code: ${code}`);
+    } else {
+      this.logger.log(`[EMAIL VERIFICATION] Sending verification email to: ${email}`);
+    }
 
     // If SMTP host is configured in environment, we could dispatch via SMTP.
     // By default, we provide a robust implementation that formats the message and dispatches/logs.
-    const messageId = `email_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const messageId = `email_${Date.now()}_${randomInt(100, 1000)}`;
 
     try {
-      // In development / standard deployment, format the HTML and log securely
-      const subject = `Your MANDAP Verification Code: ${code}`;
-      const textContent = `Hello ${name},\n\nYour verification code is: ${code}\n\nThis code will expire in 5 minutes. If you did not request this, please ignore this email.\n\nBest regards,\nTeam MANDAP`;
-      
-      this.logger.log(`[EMAIL DISPATCHED] To: ${email} | Subject: ${subject} | MsgID: ${messageId}`);
-      
+      const subject = 'Your MANDAP Verification Code';
+      this.logger.log(`[EMAIL DISPATCHED] To: ${email} | MsgID: ${messageId}`);
+
       return {
         success: true,
         messageId,
-        gatewayResponse: { email, subject, text: textContent },
+        gatewayResponse: { email, subject, recipientName: name },
         statusSummary: 'Verification email sent successfully',
       };
     } catch (err: any) {

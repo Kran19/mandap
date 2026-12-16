@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { RegisterDto } from './dto/register.dto.js';
@@ -296,11 +296,15 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BadRequestException('User not found.');
 
-    // Update phone if different
+    // Update phone if different (ensure uniqueness and clear previous mobile verification)
     if (user.phone !== cleanPhone) {
+      const existingWithPhone = await this.prisma.user.findUnique({ where: { phone: cleanPhone } });
+      if (existingWithPhone && existingWithPhone.id !== userId) {
+        throw new ConflictException('This phone number is already associated with another account.');
+      }
       await this.prisma.user.update({
         where: { id: userId },
-        data: { phone: cleanPhone },
+        data: { phone: cleanPhone, mobileVerifiedAt: null },
       });
     }
 
@@ -369,12 +373,26 @@ export class AuthService {
     };
   }
 
+  async forgotPasswordVerifyOtp(challengeId: string, otp: string) {
+    await this.otpService.verifyOtp(
+      challengeId,
+      otp,
+      VerificationPurpose.PASSWORD_RESET,
+      false,
+    );
+    return { success: true };
+  }
+
   async forgotPasswordReset(challengeId: string, otp: string, newPassword: string) {
     if (!newPassword || newPassword.length < 8) {
       throw new BadRequestException('Password must be at least 8 characters long.');
     }
 
-    const userId = await this.otpService.verifyOtp(challengeId, otp);
+    const userId = await this.otpService.verifyOtp(
+      challengeId,
+      otp,
+      VerificationPurpose.PASSWORD_RESET,
+    );
     const passwordHash = await argon2.hash(newPassword);
 
     await this.prisma.user.update({

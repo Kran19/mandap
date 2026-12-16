@@ -1,4 +1,4 @@
-import { Injectable, Inject, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, Inject, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
 import type { PaymentProvider } from '../providers/payment-provider.interface.js';
 import { SubscriptionsService } from './subscriptions.service.js';
@@ -17,21 +17,30 @@ export class PaymentsService {
   /**
    * Verifies the client's payment signature and triggers finalization if valid.
    */
-  async verifyClientPayment(providerOrderId: string, providerPaymentId: string, signature: string) {
+  async verifyClientPayment(
+    providerOrderId: string,
+    providerPaymentId: string,
+    signature: string,
+    organizationId?: string,
+  ) {
     const isValid = this.paymentProvider.verifyPayment({ providerOrderId, providerPaymentId, signature });
     if (!isValid) {
       this.logger.warn(`Invalid payment signature for order ${providerOrderId}`);
       throw new BadRequestException('Invalid payment signature');
     }
 
-    return this.finalizeCapturedPayment(providerOrderId, providerPaymentId);
+    return this.finalizeCapturedPayment(providerOrderId, providerPaymentId, organizationId);
   }
 
   /**
    * Idempotent method to finalize a captured payment.
    * Runs in a transaction to update Payment, Order, and activate Subscription.
    */
-  async finalizeCapturedPayment(providerOrderId: string, providerPaymentId: string) {
+  async finalizeCapturedPayment(
+    providerOrderId: string,
+    providerPaymentId: string,
+    organizationId?: string,
+  ) {
     // 1. Fetch Order
     const order = await this.prisma.order.findUnique({
       where: { providerOrderId },
@@ -41,6 +50,13 @@ export class PaymentsService {
     if (!order) {
       this.logger.error(`Order not found for providerOrderId ${providerOrderId}`);
       throw new BadRequestException('Order not found');
+    }
+
+    if (organizationId && order.organizationId !== organizationId) {
+      this.logger.warn(
+        `Organization mismatch during payment verification: order ${providerOrderId} belongs to ${order.organizationId}, not ${organizationId}`,
+      );
+      throw new ForbiddenException('Order does not belong to this organization');
     }
 
     return this.prisma.$transaction(async (tx) => {

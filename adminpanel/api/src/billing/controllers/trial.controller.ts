@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Param, UseGuards, Request, BadRequestException, ConflictException, Inject, InternalServerErrorException, Logger } from '@nestjs/common';
+import { Controller, Post, Body, Param, UseGuards, Request, BadRequestException, ConflictException, Inject, Logger } from '@nestjs/common';
+import { IsNotEmpty, IsString } from 'class-validator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { OrgRoleGuard, RequireOrgRole } from '../../auth/guards/org-role.guard.js';
 import { MembershipRole } from '@prisma/client';
@@ -9,6 +10,20 @@ import * as crypto from 'crypto';
 
 import { SubscriptionsService } from '../services/subscriptions.service.js';
 import { AppSettingsService } from '../services/app-settings.service.js';
+
+export class SetupTrialDto {
+  @IsString()
+  @IsNotEmpty()
+  planId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  identityReference!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  idempotencyKey!: string;
+}
 
 @Controller('billing/trial')
 @UseGuards(JwtAuthGuard)
@@ -29,69 +44,65 @@ export class TrialController {
   async setupTrial(
     @Request() req: any,
     @Param('organizationId') organizationId: string,
-    @Body('planId') planId: string,
-    @Body('identityReference') identityReference: string,
-    @Body('idempotencyKey') idempotencyKey: string
+    @Body() dto: SetupTrialDto,
   ) {
     try {
-      if (!planId || !idempotencyKey || !identityReference) {
-      throw new BadRequestException('planId, identityReference, and idempotencyKey are required');
-    }
+      const { planId, identityReference, idempotencyKey } = dto;
+      const userId = req.user.id;
+      const user = await this.prisma.user.findUnique({ where: { id: userId } });
 
-    const userId = req.user.id;
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    
-    if (!user) {
-      throw new BadRequestException('User not found');
-    }
-    
-    // Check basic prereqs: user must have phone or email
-    if (!user.phone && !user.email) {
-      throw new BadRequestException('Contact verification required');
-    }
+      if (!user) {
+        throw new BadRequestException('User not found');
+      }
 
-    // 1. Normalize and hash
-    const emailNormalizedHash = user.email ? this.trialEligibility.hashIdentity(this.trialEligibility.normalizeEmail(user.email)) : null;
-    const mobileNormalizedHash = user.phone ? this.trialEligibility.hashIdentity(this.trialEligibility.normalizeMobile(user.phone)) : null;
-    const identityReferenceHash = identityReference ? this.trialEligibility.hashIdentity(identityReference) : null;
+      // Check basic prereqs: user must have phone or email
+      if (!user.phone && !user.email) {
+        throw new BadRequestException('Contact verification required');
+      }
 
-    // 2. Check Trial Eligibility (Anti-Abuse)
-    const eligibility = await this.trialEligibility.checkEligibility(
-      emailNormalizedHash,
-      mobileNormalizedHash,
-      identityReferenceHash,
-      null // We don't have payment fingerprint until authorization
-    );
+      // 1. Idempotency Check (allow genuine network retries before eligibility rejection)
+      const endpoint = '/api/v1/billing/trial/setup';
+      const requestPayloadString = JSON.stringify({ planId, identityReference });
+      const requestHash = crypto.createHash('sha256').update(requestPayloadString).digest('hex');
 
-    if (!eligibility.eligible) {
-      this.logger.warn(`Trial eligibility rejected: ${eligibility.reason}, allowing idempotent setup for user ${userId}`);
-    }
-
-    // 3. Idempotency Check
-    const endpoint = '/api/v1/billing/trial/setup';
-    const requestPayloadString = JSON.stringify({ planId, identityReference });
-    const requestHash = crypto.createHash('sha256').update(requestPayloadString).digest('hex');
-
-    const idempotencyRecord = await this.prisma.idempotencyRecord.findUnique({
-      where: {
-        organizationId_userId_endpoint_idempotencyKey: {
-          organizationId,
-          userId,
-          endpoint,
-          idempotencyKey,
+      const idempotencyRecord = await this.prisma.idempotencyRecord.findUnique({
+        where: {
+          organizationId_userId_endpoint_idempotencyKey: {
+            organizationId,
+            userId,
+            endpoint,
+            idempotencyKey,
+          }
         }
-      }
-    });
+      });
 
-    if (idempotencyRecord) {
-      if (idempotencyRecord.requestHash !== requestHash) {
-        throw new ConflictException('Idempotency key used with different payload');
+      if (idempotencyRecord) {
+        if (idempotencyRecord.requestHash !== requestHash) {
+          throw new ConflictException('Idempotency key used with different payload');
+        }
+        if (idempotencyRecord.responseStatus === 200) {
+          return idempotencyRecord.responseBody;
+        }
+        throw new ConflictException('Previous request failed or is still processing');
       }
-      if (idempotencyRecord.responseStatus === 200) {
-        return idempotencyRecord.responseBody;
+
+      // 2. Normalize and hash
+      const emailNormalizedHash = user.email ? this.trialEligibility.hashIdentity(this.trialEligibility.normalizeEmail(user.email)) : null;
+      const mobileNormalizedHash = user.phone ? this.trialEligibility.hashIdentity(this.trialEligibility.normalizeMobile(user.phone)) : null;
+      const identityReferenceHash = identityReference ? this.trialEligibility.hashIdentity(identityReference) : null;
+
+      // 3. Enforce Trial Eligibility (Anti-Abuse)
+      const eligibility = await this.trialEligibility.checkEligibility(
+        emailNormalizedHash,
+        mobileNormalizedHash,
+        identityReferenceHash,
+        null
+      );
+
+      if (!eligibility.eligible) {
+        this.logger.warn(`Trial eligibility rejected for user ${userId}: ${eligibility.reason}`);
+        throw new ConflictException(eligibility.reason || 'Free trial already claimed');
       }
-      throw new ConflictException('Previous request failed or is still processing');
-    }
 
     // 4. Resolve Plan
     const plan = await this.prisma.plan.findUnique({
@@ -124,7 +135,7 @@ export class TrialController {
       });
     } else {
       providerSubscription = {
-        id: 'sub_mock_' + Math.random().toString(36).substring(7),
+        id: 'sub_mock_' + crypto.randomBytes(6).toString('hex'),
         status: 'created',
         startAt: trialStartAt,
       };
@@ -173,7 +184,7 @@ export class TrialController {
 
       return responseBody;
     } catch (error) {
-      console.error("SETUP TRIAL ERROR:", error);
+      this.logger.error('SETUP TRIAL ERROR', error instanceof Error ? error.stack : String(error));
       throw error;
     }
   }

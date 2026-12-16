@@ -4,7 +4,7 @@ import { Redis } from 'ioredis';
 import type { SmsProvider } from './sms/sms.provider.js';
 import { EmailVerificationProvider } from './email/email-verification.provider.js';
 import { PrismaService } from '../prisma.service.js';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomInt } from 'crypto';
 import * as argon2 from 'argon2';
 import { VerificationChannel, VerificationPurpose, VerificationStatus } from '@prisma/client';
 
@@ -17,6 +17,7 @@ export class OtpService {
   private readonly OTP_COOLDOWN_SECONDS = 60;
   private readonly MAX_ATTEMPTS = 5;
 
+  private readonly MAX_IN_MEMORY_ENTRIES = 5000;
   private readonly inMemoryFallback = new Map<string, { data: string; expiresAt: number }>();
 
   constructor(
@@ -26,19 +27,54 @@ export class OtpService {
     private readonly prisma: PrismaService,
   ) {}
 
+  private setInMemoryFallback(key: string, data: string, expiresAt: number): void {
+    const now = Date.now();
+    if (this.inMemoryFallback.size >= this.MAX_IN_MEMORY_ENTRIES) {
+      for (const [k, entry] of this.inMemoryFallback.entries()) {
+        if (entry.expiresAt <= now) {
+          this.inMemoryFallback.delete(k);
+        }
+      }
+      if (this.inMemoryFallback.size >= this.MAX_IN_MEMORY_ENTRIES) {
+        const oldestKey = this.inMemoryFallback.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.inMemoryFallback.delete(oldestKey);
+        }
+      }
+    }
+    this.inMemoryFallback.set(key, { data, expiresAt });
+  }
+
+  private isExplicitDevBypassEnabled(): boolean {
+    return (
+      process.env.NODE_ENV === 'development' &&
+      process.env.ALLOW_DEV_OTP_BYPASS === 'true'
+    );
+  }
+
   /**
-   * Identifies test numbers (for Google Play / App Store review and QA)
+   * Identifies explicitly configured test numbers (only when ALLOW_TEST_OTP_BYPASS=true)
    */
   isTestPhoneNumber(phone: string): boolean {
+    if (process.env.ALLOW_TEST_OTP_BYPASS !== 'true') {
+      return false;
+    }
     const cleaned = phone.replace(/[^0-9]/g, '');
+    const configured = (process.env.TEST_OTP_PHONES || '')
+      .split(',')
+      .map((p) => p.replace(/[^0-9]/g, ''))
+      .filter(Boolean);
+    if (configured.length > 0) {
+      return configured.includes(cleaned);
+    }
     return cleaned === '9999999999' || cleaned === '919999999999';
   }
 
   /**
-   * Generates a 6-digit secure numeric code
+   * Generates a 6-digit cryptographically random numeric code
    */
   generateRandomCode(): string {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return randomInt(100000, 1000000).toString();
   }
 
   /**
@@ -96,24 +132,22 @@ export class OtpService {
       await this.redis.set(cooldownKey, '1', 'EX', this.OTP_COOLDOWN_SECONDS);
     } catch (err) {
       this.logger.warn(`Redis set failed, falling back to memory: ${err}`);
-      this.inMemoryFallback.set(key, {
-        data: serialized,
-        expiresAt: expiresAt.getTime(),
-      });
-      this.inMemoryFallback.set(cooldownKey, {
-        data: '1',
-        expiresAt: Date.now() + this.OTP_COOLDOWN_SECONDS * 1000,
-      });
+      this.setInMemoryFallback(key, serialized, expiresAt.getTime());
+      this.setInMemoryFallback(
+        cooldownKey,
+        '1',
+        Date.now() + this.OTP_COOLDOWN_SECONDS * 1000,
+      );
     }
 
     // Dispatch via SMS Provider (DLT Gateway)
     let gatewayMsgId: string | undefined;
     let gatewayStatus: string | undefined;
 
-    // Check if designated test number (e.g. Google Play Console / reviewer test account)
+    // Check if designated test number (explicitly enabled via ALLOW_TEST_OTP_BYPASS=true)
     if (this.isTestPhoneNumber(phone)) {
       gatewayStatus = 'Test Account - SMS Bypassed';
-      this.logger.log(`[TEST ACCOUNT OTP BYPASS] Recipient: ${phone} | Challenge: ${challengeId} | Static OTP 123456 accepted`);
+      this.logger.log(`[TEST ACCOUNT OTP BYPASS] Recipient: ${phone} | Challenge: ${challengeId}`);
     } else if (this.smsProvider.sendOtpSms) {
       const result = await this.smsProvider.sendOtpSms(phone, otp, candidateName);
       gatewayMsgId = result.messageId;
@@ -151,7 +185,11 @@ export class OtpService {
       this.logger.error(`Failed to record VerificationLog: ${dbErr}`);
     }
 
-    this.logger.log(`[OTP GENERATED] Phone: ${phone} | OTP: ${otp} | ChallengeId: ${challengeId}`);
+    if (process.env.NODE_ENV !== 'production') {
+      this.logger.log(`[OTP GENERATED] Phone: ${phone} | OTP: ${otp} | ChallengeId: ${challengeId}`);
+    } else {
+      this.logger.log(`[OTP GENERATED] Phone: ${phone} | ChallengeId: ${challengeId}`);
+    }
     return challengeId;
   }
 
@@ -212,18 +250,13 @@ export class OtpService {
       await this.redis.set(emailCooldownKey, '1', 'EX', this.OTP_COOLDOWN_SECONDS);
     } catch (err) {
       this.logger.warn(`Redis set failed, falling back to memory: ${err}`);
-      this.inMemoryFallback.set(key, {
-        data: serialized,
-        expiresAt: expiresAt.getTime(),
-      });
-      this.inMemoryFallback.set(userEmailKey, {
-        data: challengeId,
-        expiresAt: expiresAt.getTime(),
-      });
-      this.inMemoryFallback.set(emailCooldownKey, {
-        data: '1',
-        expiresAt: Date.now() + this.OTP_COOLDOWN_SECONDS * 1000,
-      });
+      this.setInMemoryFallback(key, serialized, expiresAt.getTime());
+      this.setInMemoryFallback(userEmailKey, challengeId, expiresAt.getTime());
+      this.setInMemoryFallback(
+        emailCooldownKey,
+        '1',
+        Date.now() + this.OTP_COOLDOWN_SECONDS * 1000,
+      );
     }
 
     // Dispatch via Email Provider
@@ -253,14 +286,23 @@ export class OtpService {
       this.logger.error(`Failed to record Email VerificationLog: ${dbErr}`);
     }
 
-    this.logger.log(`[EMAIL CODE GENERATED] Email: ${email} | Code: ${code} | ChallengeId: ${challengeId}`);
+    if (process.env.NODE_ENV !== 'production') {
+      this.logger.log(`[EMAIL CODE GENERATED] Email: ${email} | Code: ${code} | ChallengeId: ${challengeId}`);
+    } else {
+      this.logger.log(`[EMAIL CODE GENERATED] Email: ${email} | ChallengeId: ${challengeId}`);
+    }
     return challengeId;
   }
 
   /**
-   * Verifies an OTP challenge (for Login or Mobile/Email validation)
+   * Verifies an OTP challenge (for Login, Password Reset, or Mobile validation)
    */
-  async verifyOtp(challengeId: string, otp: string): Promise<string> {
+  async verifyOtp(
+    challengeId: string,
+    otp: string,
+    expectedPurpose?: VerificationPurpose,
+    consume: boolean = true,
+  ): Promise<string> {
     const key = `login_challenge:${challengeId}`;
     
     let rawData: string | null = null;
@@ -277,23 +319,37 @@ export class OtpService {
       }
     }
 
-    // Also fallback to check database if Redis was restarted
+    // Fallback to database ONLY if the challenge is still PENDING and unexpired
     let dbRecord: any = null;
     if (!rawData) {
       dbRecord = await this.prisma.verificationLog.findUnique({
         where: { id: challengeId },
       });
-      if (!dbRecord || dbRecord.expiresAt < new Date()) {
+      if (
+        !dbRecord ||
+        dbRecord.status !== VerificationStatus.PENDING ||
+        dbRecord.expiresAt < new Date()
+      ) {
         throw new UnauthorizedException('OTP challenge expired or invalid');
       }
     }
 
     const data = rawData ? JSON.parse(rawData) : {
       userId: dbRecord.userId,
+      phone: dbRecord.identifier,
       otpHash: dbRecord.codeHash,
       attemptCount: dbRecord.attempts,
       expiresAt: dbRecord.expiresAt.toISOString(),
+      purpose: dbRecord.purpose,
     };
+
+    if (expectedPurpose) {
+      if (data.purpose !== expectedPurpose) {
+        throw new UnauthorizedException('OTP challenge is not valid for this action.');
+      }
+    } else if (data.purpose === VerificationPurpose.PASSWORD_RESET) {
+      throw new UnauthorizedException('OTP challenge is not valid for this action.');
+    }
 
     if (data.attemptCount >= this.MAX_ATTEMPTS) {
       await this.prisma.verificationLog.update({
@@ -303,10 +359,8 @@ export class OtpService {
       throw new HttpException('Maximum OTP attempts exceeded', HttpStatus.TOO_MANY_REQUESTS);
     }
 
-    // Accept real code or '123456' as development/test fallback
-    const isDevelopment = process.env.NODE_ENV !== 'production';
     const isTestNumber = data.phone ? this.isTestPhoneNumber(data.phone) : false;
-    const isDevBypass = (isDevelopment || isTestNumber) && otp === '123456';
+    const isDevBypass = (this.isExplicitDevBypassEnabled() || isTestNumber) && otp === '123456';
     const isValid = isDevBypass || (await argon2.verify(data.otpHash, otp));
     
     if (!isValid) {
@@ -318,15 +372,24 @@ export class OtpService {
       try {
         await this.redis.set(key, updated, 'EX', remainingTtl);
       } catch (_) {
-        this.inMemoryFallback.set(key, { data: updated, expiresAt });
+        this.setInMemoryFallback(key, updated, expiresAt);
       }
 
       await this.prisma.verificationLog.update({
         where: { id: challengeId },
-        data: { attempts: data.attemptCount },
+        data: {
+          attempts: data.attemptCount,
+          ...(data.attemptCount >= this.MAX_ATTEMPTS
+            ? { status: VerificationStatus.FAILED }
+            : {}),
+        },
       }).catch(() => {});
 
       throw new UnauthorizedException('Invalid OTP');
+    }
+
+    if (!consume) {
+      return data.userId;
     }
 
     // Mark verified in VerificationLog
@@ -354,8 +417,7 @@ export class OtpService {
    * Verifies Email Code by token or by userId
    */
   async verifyEmailCode(userId: string, code: string): Promise<boolean> {
-    const isDevelopment = process.env.NODE_ENV !== 'production';
-    if (isDevelopment && code === '123456') {
+    if (this.isExplicitDevBypassEnabled() && code === '123456') {
       await this.prisma.verificationLog.updateMany({
         where: { userId, channel: VerificationChannel.EMAIL, status: VerificationStatus.PENDING },
         data: { status: VerificationStatus.VERIFIED, verifiedAt: new Date() },
@@ -375,15 +437,26 @@ export class OtpService {
     });
 
     if (!log) {
-      // Check if user has any pending challenge
       throw new BadRequestException('No pending email verification code found or code expired.');
+    }
+
+    if (log.attempts >= this.MAX_ATTEMPTS) {
+      await this.prisma.verificationLog.update({
+        where: { id: log.id },
+        data: { status: VerificationStatus.FAILED },
+      }).catch(() => {});
+      throw new HttpException('Maximum verification attempts exceeded. Please request a new code.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const isValid = await argon2.verify(log.codeHash, code);
     if (!isValid) {
+      const nextAttempts = log.attempts + 1;
       await this.prisma.verificationLog.update({
         where: { id: log.id },
-        data: { attempts: { increment: 1 } },
+        data: {
+          attempts: nextAttempts,
+          ...(nextAttempts >= this.MAX_ATTEMPTS ? { status: VerificationStatus.FAILED } : {}),
+        },
       }).catch(() => {});
       throw new BadRequestException('Invalid email verification code.');
     }
@@ -404,11 +477,15 @@ export class OtpService {
    * Verifies Mobile OTP directly for logged-in user
    */
   async verifyMobileCode(userId: string, phone: string, code: string): Promise<boolean> {
-    const isDevelopment = process.env.NODE_ENV !== 'production';
     const isTestNumber = this.isTestPhoneNumber(phone);
-    if ((isDevelopment || isTestNumber) && code === '123456') {
+    if ((this.isExplicitDevBypassEnabled() || isTestNumber) && code === '123456') {
       await this.prisma.verificationLog.updateMany({
-        where: { userId, channel: VerificationChannel.SMS, status: VerificationStatus.PENDING },
+        where: {
+          userId,
+          identifier: phone,
+          channel: VerificationChannel.SMS,
+          status: VerificationStatus.PENDING,
+        },
         data: { status: VerificationStatus.VERIFIED, verifiedAt: new Date() },
       }).catch(() => {});
       return true;
@@ -417,6 +494,7 @@ export class OtpService {
     const log = await this.prisma.verificationLog.findFirst({
       where: {
         userId,
+        identifier: phone,
         channel: VerificationChannel.SMS,
         status: VerificationStatus.PENDING,
         expiresAt: { gt: new Date() },
@@ -428,11 +506,23 @@ export class OtpService {
       throw new BadRequestException('No pending mobile OTP found or code expired.');
     }
 
-    const isValid = await argon2.verify(log.codeHash, code);
-    if (!isValid) {
+    if (log.attempts >= this.MAX_ATTEMPTS) {
       await this.prisma.verificationLog.update({
         where: { id: log.id },
-        data: { attempts: { increment: 1 } },
+        data: { status: VerificationStatus.FAILED },
+      }).catch(() => {});
+      throw new HttpException('Maximum OTP attempts exceeded. Please request a new OTP.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const isValid = await argon2.verify(log.codeHash, code);
+    if (!isValid) {
+      const nextAttempts = log.attempts + 1;
+      await this.prisma.verificationLog.update({
+        where: { id: log.id },
+        data: {
+          attempts: nextAttempts,
+          ...(nextAttempts >= this.MAX_ATTEMPTS ? { status: VerificationStatus.FAILED } : {}),
+        },
       }).catch(() => {});
       throw new BadRequestException('Invalid mobile OTP.');
     }

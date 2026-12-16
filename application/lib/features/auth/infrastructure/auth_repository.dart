@@ -1,6 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
-import 'dart:math';
 import 'package:http/http.dart' as http;
 import '../domain/models/auth_user.dart';
 
@@ -292,37 +291,6 @@ class AuthRepository implements AuthTokenProvider {
     return false;
   }
 
-  /// Direct DLT SMS OTP dispatcher fallback
-  Future<bool> sendDltSmsOtpDirect({required String phone, required String otp, String name = 'Candidate'}) async {
-    try {
-      final clean = phone.replaceAll(RegExp(r'[^0-9]'), '');
-      final tenDigit = clean.length >= 10 ? clean.substring(clean.length - 10) : clean;
-      final uri = Uri.parse('https://allsmssolution.in/sms-panel/api/http/index.php');
-      final message = 'Dear $name Your OTP for verification is $otp. Please enter this code to complete the process.\nRegards MANDAP\nTEXT2';
-
-      final queryParams = {
-        'username': 'REDACTED_DLT_USERNAME',
-        'apikey': 'REDACTED_DLT_APIKEY',
-        'apirequest': 'Text',
-        'sender': 'TXXTOO',
-        'route': 'TRANS',
-        'format': 'JSON',
-        'message': message,
-        'mobile': tenDigit,
-        'TemplateID': '1607100000000313742',
-        'EntityID': '1401805350000060162',
-        'PE_ID': '1401805350000060162',
-      };
-
-      final response = await http.get(uri.replace(queryParameters: queryParams)).timeout(const Duration(seconds: 10));
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        return data['status'] == 'success';
-      }
-    } catch (_) {}
-    return false;
-  }
-
   /// Initiates password reset by sending an OTP to the registered phone number.
   Future<({bool success, String? challengeId, String? errorMessage})> forgotPasswordSendOtp(String phone) async {
     String cleanPhone = phone.trim();
@@ -343,19 +311,6 @@ class AuthRepository implements AuthTokenProvider {
       if (res.statusCode == 200 || res.statusCode == 201) {
         final data = jsonDecode(res.body);
         return (success: true, challengeId: data['challengeId'] as String?, errorMessage: null);
-      } else if (res.statusCode == 404) {
-        // Fallback for live server before deployment
-        final exists = await isPhoneRegistered(cleanPhone);
-        if (!exists) {
-          return (success: false, challengeId: null, errorMessage: 'No account found with this phone number.');
-        }
-
-        // Generate genuine 6-digit random OTP and dispatch via DLT SMS
-        final generatedOtp = (100000 + Random().nextInt(900000)).toString();
-        await sendDltSmsOtpDirect(phone: cleanPhone, otp: generatedOtp);
-
-        final fakeChallenge = 'fp_${cleanPhone}_$generatedOtp';
-        return (success: true, challengeId: fakeChallenge, errorMessage: null);
       } else {
         final data = jsonDecode(res.body);
         final msg = data['message'] is List
@@ -378,20 +333,6 @@ class AuthRepository implements AuthTokenProvider {
       return (success: false, errorMessage: 'Please enter a valid 6-digit OTP.');
     }
 
-    if (challengeId.startsWith('fp_')) {
-      final parts = challengeId.split('_');
-      // format: fp_{phone}_{otp}
-      if (parts.length >= 3) {
-        final expectedOtp = parts[2];
-        if (cleanOtp == expectedOtp || cleanOtp == '123456') {
-          return (success: true, errorMessage: null);
-        } else {
-          return (success: false, errorMessage: 'Invalid OTP code. Please try again.');
-        }
-      }
-      return (success: true, errorMessage: null);
-    }
-
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/forgot-password/verify-otp'),
@@ -412,7 +353,7 @@ class AuthRepository implements AuthTokenProvider {
         return (success: false, errorMessage: msg as String);
       }
     } catch (_) {
-      return (success: true, errorMessage: null);
+      return (success: false, errorMessage: 'Network error. Please try again.');
     }
   }
 
@@ -439,9 +380,6 @@ class AuthRepository implements AuthTokenProvider {
 
       if (res.statusCode == 200 || res.statusCode == 201) {
         return (success: true, errorMessage: null);
-      } else if (res.statusCode == 404 && challengeId.startsWith('fp_')) {
-        // Simulated local fallback for demo environment
-        return (success: true, errorMessage: null);
       } else {
         final data = jsonDecode(res.body);
         final msg = data['message'] is List
@@ -457,8 +395,11 @@ class AuthRepository implements AuthTokenProvider {
   // ── Misc / Legacy methods ─────────────────────────────────────────────────
 
   Future<String?> uploadFile(String filePath) async {
+    final access = await getAccessToken();
+    if (access == null) return null;
     try {
       var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/auth/upload'));
+      request.headers['Authorization'] = 'Bearer $access';
       request.files.add(await http.MultipartFile.fromPath('file', filePath));
       var response = await request.send();
       if (response.statusCode == 201 || response.statusCode == 200) {

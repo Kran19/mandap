@@ -1,16 +1,37 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PrismaService } from '../../prisma.service.js';
 import { EntitlementService } from '../../billing/services/entitlement.service.js';
 import { Prisma, ProjectStatus } from '@prisma/client';
 
-export class CreateProjectDto {
-  name: string;
+export class CreateProjectBodyDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  name!: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
   description?: string;
-  organizationId: string;
+}
+
+export class CreateProjectDto extends CreateProjectBodyDto {
+  @IsString()
+  @IsNotEmpty()
+  organizationId!: string;
 }
 
 export class UpdateProjectDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  @IsOptional()
   name?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
   description?: string;
 }
 

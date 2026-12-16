@@ -5,16 +5,16 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { OrgRoleGuard, RequireOrgRole } from '../../auth/guards/org-role.guard.js';
 import { MembershipRole } from '@prisma/client';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
-import { ThrottlerGuard, Throttle } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('organizations/:orgId/projects/:projectId/versions')
-@UseGuards(JwtAuthGuard, OrgRoleGuard, ThrottlerGuard)
+@UseGuards(JwtAuthGuard, OrgRoleGuard)
 export class ProjectVersionsController {
   constructor(private readonly projectVersionsService: ProjectVersionsService) {}
 
   @Post()
   @RequireOrgRole(MembershipRole.OWNER, MembershipRole.EDITOR)
-  @Throttle({ versions: { limit: 20, ttl: 60000 } })
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   async create(
     @CurrentUser() user: any,
     @Param('orgId') orgId: string,

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { VerificationLogsResponse, VerificationLog } from '@/types';
 import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { useTableQueryParams } from '@/lib/use-table-query';
+import { updateSmsOtpCostAction } from './actions';
 import {
   Search,
   MessageSquare,
@@ -13,7 +14,15 @@ import {
   AlertCircle,
   Smartphone,
   TrendingUp,
+  IndianRupee,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react';
+
+function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
 
 interface Props {
   initialData: VerificationLogsResponse | null;
@@ -28,10 +37,48 @@ export function VerificationLogsClientTable({
   selectedChannel = '',
   selectedStatus = '',
 }: Props) {
-  const { updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
+  const { router, updateParams, handlePageChange, handleLimitChange } = useTableQueryParams();
 
   const [searchInput, setSearchInput] = useState(search);
   const stats = initialData?.stats;
+
+  const totalSms = stats?.totalSms ?? 0;
+  const serverRate = stats?.smsOtpCostInr ?? 1;
+  const [customRate, setCustomRate] = useState<number | null>(null);
+  const activeRate = customRate ?? serverRate;
+  const totalSmsCostInr =
+    customRate !== null
+      ? Math.round(totalSms * customRate * 100) / 100
+      : (stats?.totalSmsCostInr ?? Math.round(totalSms * serverRate * 100) / 100);
+
+  const [isEditingRate, setIsEditingRate] = useState(false);
+  const [rateInput, setRateInput] = useState(String(serverRate));
+  const [isSavingRate, setIsSavingRate] = useState(false);
+  const [rateError, setRateError] = useState<string | null>(null);
+
+  const handleSaveRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseFloat(rateInput);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1000) {
+      setRateError('Enter rate between ₹0 and ₹1000.');
+      return;
+    }
+
+    setIsSavingRate(true);
+    setRateError(null);
+    const rounded = Math.round(parsed * 100) / 100;
+    const res = await updateSmsOtpCostAction(rounded);
+    setIsSavingRate(false);
+
+    if (res?.error) {
+      setRateError(res.error);
+      return;
+    }
+
+    setCustomRate(res?.smsOtpCostInr ?? rounded);
+    setIsEditingRate(false);
+    router.refresh();
+  };
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -152,8 +199,8 @@ export function VerificationLogsClientTable({
 
   return (
     <div className="space-y-6">
-      {/* 4 Metric Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* 5 Metric Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Codes */}
         <div className="bg-white rounded-xl p-5 border border-gray-200 shadow-sm flex items-center justify-between">
           <div>
@@ -161,8 +208,8 @@ export function VerificationLogsClientTable({
             <p className="text-2xl font-bold text-gray-900 mt-1">{stats?.totalAll ?? 0}</p>
             <p className="text-xs text-gray-500 mt-1">SMS & Email verifications</p>
           </div>
-          <div className="w-12 h-12 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600">
-            <MessageSquare className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-600 shrink-0">
+            <MessageSquare className="w-5 h-5" />
           </div>
         </div>
 
@@ -170,12 +217,83 @@ export function VerificationLogsClientTable({
         <div className="bg-white rounded-xl p-5 border border-gray-200 shadow-sm flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">DLT SMS OTPs</p>
-            <p className="text-2xl font-bold text-emerald-600 mt-1">{stats?.totalSms ?? 0}</p>
+            <p className="text-2xl font-bold text-emerald-600 mt-1">{totalSms}</p>
             <p className="text-xs text-gray-500 mt-1">Via allsmssolution.in</p>
           </div>
-          <div className="w-12 h-12 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600">
-            <Smartphone className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
+            <Smartphone className="w-5 h-5" />
           </div>
+        </div>
+
+        {/* Dynamic SMS OTP Rupee Cost */}
+        <div className="bg-white rounded-xl p-5 border border-amber-200 shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">SMS OTP Cost</p>
+              <p className="text-2xl font-bold text-amber-600 mt-1" data-testid="total-sms-cost">
+                {formatInr(totalSmsCostInr)}
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs text-gray-600 mt-1">
+                <span>
+                  {totalSms} × {formatInr(activeRate)} / OTP
+                </span>
+                {!isEditingRate && (
+                  <button
+                    type="button"
+                    aria-label="Edit SMS OTP rate"
+                    onClick={() => {
+                      setRateInput(String(activeRate));
+                      setRateError(null);
+                      setIsEditingRate(true);
+                    }}
+                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    Rate
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="w-11 h-11 rounded-lg bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
+              <IndianRupee className="w-5 h-5" />
+            </div>
+          </div>
+
+          {isEditingRate && (
+            <form onSubmit={handleSaveRate} className="pt-2 border-t border-gray-100 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-semibold text-gray-600">₹</span>
+                <input
+                  aria-label="SMS OTP cost per OTP"
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  max={1000}
+                  value={rateInput}
+                  onChange={(e) => setRateInput(e.target.value)}
+                  className="w-20 rounded border border-gray-300 px-2 py-1 text-xs text-gray-900"
+                />
+                <span className="text-[11px] text-gray-500">/ OTP</span>
+                <button
+                  type="submit"
+                  aria-label="Save SMS OTP rate"
+                  disabled={isSavingRate}
+                  className="inline-flex items-center justify-center rounded bg-amber-600 p-1 text-white hover:bg-amber-500 disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Cancel editing rate"
+                  onClick={() => setIsEditingRate(false)}
+                  className="inline-flex items-center justify-center rounded bg-gray-100 p-1 text-gray-600 hover:bg-gray-200"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {rateError && <p className="text-[11px] text-red-600">{rateError}</p>}
+            </form>
+          )}
         </div>
 
         {/* Email Codes */}
@@ -185,8 +303,8 @@ export function VerificationLogsClientTable({
             <p className="text-2xl font-bold text-blue-600 mt-1">{stats?.totalEmail ?? 0}</p>
             <p className="text-xs text-gray-500 mt-1">Inbox verification tokens</p>
           </div>
-          <div className="w-12 h-12 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600">
-            <Mail className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-lg bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
+            <Mail className="w-5 h-5" />
           </div>
         </div>
 
@@ -197,8 +315,8 @@ export function VerificationLogsClientTable({
             <p className="text-2xl font-bold text-gray-900 mt-1">{stats?.verificationRate ?? 0}%</p>
             <p className="text-xs text-emerald-600 font-medium mt-1">{stats?.totalVerified ?? 0} verified codes</p>
           </div>
-          <div className="w-12 h-12 rounded-lg bg-green-50 flex items-center justify-center text-green-600">
-            <TrendingUp className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-lg bg-green-50 flex items-center justify-center text-green-600 shrink-0">
+            <TrendingUp className="w-5 h-5" />
           </div>
         </div>
       </div>

@@ -195,6 +195,7 @@ model AppSetting {
   supportEmail         String   @default("support@mandapbuilder.com")
   trialBannerEnabled   Boolean  @default(true)
   trialBannerTitle     String   @default("Free Trial Active")
+  smsOtpCostInr        Decimal  @default(1) @db.Decimal(10, 2)
   updatedAt            DateTime @updatedAt
 }
 

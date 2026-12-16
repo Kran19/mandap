@@ -20,6 +20,7 @@ export interface UpdateAppSettingsInput {
   supportEmail?: string;
   trialBannerEnabled?: boolean;
   trialBannerTitle?: string;
+  smsOtpCostInr?: number;
 }
 
 export async function updateAdminProfile(data: UpdateProfileInput) {
@@ -66,6 +67,7 @@ export async function updateGlobalAppSettings(data: UpdateAppSettingsInput) {
     revalidatePath('/admin/settings');
     revalidatePath('/admin/users');
     revalidatePath('/admin/subscriptions');
+    revalidatePath('/admin/verification-logs');
     return { success: true, settings: updated };
   } catch (error: any) {
     return {

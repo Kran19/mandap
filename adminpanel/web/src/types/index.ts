@@ -178,6 +178,7 @@ export interface AppSettings {
   supportEmail: string;
   trialBannerEnabled: boolean;
   trialBannerTitle: string;
+  smsOtpCostInr?: number;
   updatedAt?: string;
 }
 
@@ -346,6 +347,8 @@ export interface VerificationLogsStats {
   totalPending: number;
   totalFailed: number;
   verificationRate: number;
+  smsOtpCostInr?: number;
+  totalSmsCostInr?: number;
 }
 
 export interface VerificationLogsResponse {

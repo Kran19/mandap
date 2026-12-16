@@ -8,7 +8,18 @@ export interface AppSettingsSnapshot {
   supportEmail: string;
   trialBannerEnabled: boolean;
   trialBannerTitle: string;
+  smsOtpCostInr: number;
   updatedAt?: Date;
+}
+
+const DEFAULT_SMS_OTP_COST_INR = 1;
+
+function parseSmsOtpCost(val: unknown): number {
+  const num = Number(val);
+  if (val === null || val === undefined || val === '' || !Number.isFinite(num) || num < 0) {
+    return DEFAULT_SMS_OTP_COST_INR;
+  }
+  return Math.round(num * 100) / 100;
 }
 
 @Injectable()
@@ -24,6 +35,7 @@ export class AppSettingsService {
       supportEmail: 'support@mandapbuilder.com',
       trialBannerEnabled: true,
       trialBannerTitle: 'Free Trial Active',
+      smsOtpCostInr: DEFAULT_SMS_OTP_COST_INR,
     };
 
     try {
@@ -41,6 +53,7 @@ export class AppSettingsService {
             supportEmail: 'support@mandapbuilder.com',
             trialBannerEnabled: true,
             trialBannerTitle: 'Free Trial Active',
+            smsOtpCostInr: DEFAULT_SMS_OTP_COST_INR,
           },
         });
       }
@@ -56,6 +69,7 @@ export class AppSettingsService {
         supportEmail: row.supportEmail || 'support@mandapbuilder.com',
         trialBannerEnabled: row.trialBannerEnabled ?? true,
         trialBannerTitle: row.trialBannerTitle || 'Free Trial Active',
+        smsOtpCostInr: parseSmsOtpCost(row.smsOtpCostInr),
         updatedAt: row.updatedAt,
       };
     } catch (error) {
@@ -74,6 +88,7 @@ export class AppSettingsService {
     supportEmail?: string;
     trialBannerEnabled?: boolean;
     trialBannerTitle?: string;
+    smsOtpCostInr?: number;
   }): Promise<AppSettingsSnapshot> {
     const appSettingModel = (this.prisma as any).appSetting;
     const data: Record<string, any> = {};
@@ -89,6 +104,12 @@ export class AppSettingsService {
     if (input.trialBannerTitle !== undefined) {
       data.trialBannerTitle = input.trialBannerTitle.trim() || 'Free Trial Active';
     }
+    if (input.smsOtpCostInr !== undefined) {
+      const clamped = Math.max(0, Math.min(1000, Number(input.smsOtpCostInr)));
+      data.smsOtpCostInr = Number.isFinite(clamped)
+        ? Math.round(clamped * 100) / 100
+        : DEFAULT_SMS_OTP_COST_INR;
+    }
 
     const updated = await appSettingModel.upsert({
       where: { id: 'default' },
@@ -99,9 +120,18 @@ export class AppSettingsService {
         supportEmail: data.supportEmail ?? 'support@mandapbuilder.com',
         trialBannerEnabled: data.trialBannerEnabled ?? true,
         trialBannerTitle: data.trialBannerTitle ?? 'Free Trial Active',
+        smsOtpCostInr: data.smsOtpCostInr ?? DEFAULT_SMS_OTP_COST_INR,
       },
     });
 
-    return updated;
+    return {
+      id: updated.id,
+      defaultFreeTrialDays: updated.defaultFreeTrialDays,
+      supportEmail: updated.supportEmail,
+      trialBannerEnabled: updated.trialBannerEnabled,
+      trialBannerTitle: updated.trialBannerTitle,
+      smsOtpCostInr: parseSmsOtpCost(updated.smsOtpCostInr),
+      updatedAt: updated.updatedAt,
+    };
   }
 }

@@ -1,11 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
 import { AdminVerificationLogQueryDto } from '../dto/admin-verification-logs.dto.js';
 import { VerificationChannel, VerificationStatus } from '@prisma/client';
+import { AppSettingsService } from '../../billing/services/app-settings.service.js';
 
 @Injectable()
 export class AdminVerificationLogsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly appSettingsService?: AppSettingsService,
+  ) {}
 
   async findAll(query: AdminVerificationLogQueryDto) {
     const { page = 1, limit = 20, channel, status, search, skip } = query;
@@ -23,7 +27,7 @@ export class AdminVerificationLogsService {
       ];
     }
 
-    const [data, total, totalSms, totalEmail, totalVerified, totalPending, totalFailed] = await Promise.all([
+    const [data, total, totalSms, totalEmail, totalVerified, totalPending, totalFailed, settings] = await Promise.all([
       this.prisma.verificationLog.findMany({
         where,
         skip,
@@ -50,10 +54,13 @@ export class AdminVerificationLogsService {
       this.prisma.verificationLog.count({ where: { status: VerificationStatus.VERIFIED } }),
       this.prisma.verificationLog.count({ where: { status: VerificationStatus.PENDING } }),
       this.prisma.verificationLog.count({ where: { status: VerificationStatus.FAILED } }),
+      this.appSettingsService?.getSettings(),
     ]);
 
     const totalAll = totalSms + totalEmail;
     const verificationRate = totalAll > 0 ? Math.round((totalVerified / totalAll) * 100) : 0;
+    const smsOtpCostInr = settings?.smsOtpCostInr ?? 1;
+    const totalSmsCostInr = Math.round(totalSms * smsOtpCostInr * 100) / 100;
 
     return {
       data,
@@ -65,6 +72,8 @@ export class AdminVerificationLogsService {
         totalPending,
         totalFailed,
         verificationRate,
+        smsOtpCostInr,
+        totalSmsCostInr,
       },
       meta: {
         total,

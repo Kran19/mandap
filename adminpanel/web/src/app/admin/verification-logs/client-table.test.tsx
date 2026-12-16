@@ -1,7 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { VerificationLogsClientTable } from './client-table';
-import { updateSmsOtpCostAction } from './actions';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -12,12 +11,8 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-vi.mock('./actions', () => ({
-  updateSmsOtpCostAction: vi.fn().mockResolvedValue({ success: true, smsOtpCostInr: 2 }),
-}));
-
 describe('VerificationLogsClientTable rupee OTP cost', () => {
-  it('shows dynamic rupee cost and updates it inline', async () => {
+  it('displays fixed ₹1 per OTP SMS cost without an edit option', () => {
     render(
       <VerificationLogsClientTable
         search=""
@@ -41,15 +36,7 @@ describe('VerificationLogsClientTable rupee OTP cost', () => {
 
     expect(screen.getByTestId('total-sms-cost')).toHaveTextContent('₹89');
     expect(screen.getByText('89 × ₹1 / OTP')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit SMS OTP rate' }));
-    const input = screen.getByLabelText('SMS OTP cost per OTP') as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save SMS OTP rate' }));
-
-    await waitFor(() => {
-      expect(updateSmsOtpCostAction).toHaveBeenCalledWith(2);
-      expect(screen.getByTestId('total-sms-cost')).toHaveTextContent('₹178');
-    });
+    expect(screen.queryByRole('button', { name: 'Edit SMS OTP rate' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('SMS OTP cost per OTP')).not.toBeInTheDocument();
   });
 });

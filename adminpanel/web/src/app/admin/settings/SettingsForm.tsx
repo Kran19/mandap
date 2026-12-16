@@ -45,9 +45,6 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
   const [trialBannerTitle, setTrialBannerTitle] = useState(
     initialAppSettings?.trialBannerTitle || 'Free Trial Active',
   );
-  const [smsOtpCostInr, setSmsOtpCostInr] = useState(
-    String(initialAppSettings?.smsOtpCostInr ?? 1),
-  );
   const [isAppSaving, setIsAppSaving] = useState(false);
   const [appSuccess, setAppSuccess] = useState<string | null>(null);
   const [appError, setAppError] = useState<string | null>(null);
@@ -79,12 +76,6 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
       return;
     }
 
-    const parsedOtpCost = Number.parseFloat(smsOtpCostInr);
-    if (!Number.isFinite(parsedOtpCost) || parsedOtpCost < 0 || parsedOtpCost > 1000) {
-      setAppError('SMS OTP cost must be between ₹0 and ₹1000.');
-      return;
-    }
-
     setIsAppSaving(true);
     setAppSuccess(null);
     setAppError(null);
@@ -94,7 +85,7 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
         supportEmail,
         trialBannerEnabled,
         trialBannerTitle,
-        smsOtpCostInr: Math.round(parsedOtpCost * 100) / 100,
+        smsOtpCostInr: 1,
       });
       if (res?.error) {
         setAppError(res.error);
@@ -256,20 +247,12 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
             </div>
 
             <div>
-              <label htmlFor="smsOtpCostInr" className="block text-xs font-medium text-gray-700 mb-1">
-                SMS Cost per OTP (₹)
+              <label className="block text-xs font-medium text-gray-700 mb-1">
+                SMS Cost per OTP
               </label>
-              <input
-                id="smsOtpCostInr"
-                type="number"
-                step="0.01"
-                min={0}
-                max={1000}
-                required
-                value={smsOtpCostInr}
-                onChange={(e) => setSmsOtpCostInr(e.target.value)}
-                className="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-900"
-              />
+              <div className="w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm font-medium text-gray-700">
+                ₹1 / OTP (Fixed)
+              </div>
             </div>
 
             <div className="sm:col-span-2 pt-0.5">

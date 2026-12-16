@@ -29,6 +29,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     bufferLogs: true,
     rawBody: true,
+    bodyParser: false,
   });
 
   app.useLogger(app.get(Logger));
@@ -56,9 +57,10 @@ async function bootstrap() {
     forbidNonWhitelisted: true,
   }));
 
-  // Payload Limits
-  app.use(express.json({ limit: '6mb' }));
-  app.use(express.urlencoded({ limit: '6mb', extended: true }));
+  // Payload Limits: allow up to 6mb strictly for project layout persistence; cap all other routes at 512kb
+  app.use('/api/v1/organizations', express.json({ limit: '6mb' }));
+  app.useBodyParser('json', { limit: '512kb' });
+  app.useBodyParser('urlencoded', { limit: '512kb', extended: true });
 
   // Explicit CORS Allowlist (native mobile / SSR requests have no Origin header)
   const allowedOrigins = buildAllowedOrigins();

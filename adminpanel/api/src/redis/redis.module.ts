@@ -12,7 +12,10 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
       useFactory: (configService: ConfigService) => {
         const logger = new Logger('RedisClient');
         const redisUrl = configService.get<string>('REDIS_URL', 'redis://localhost:6379');
+        const redisPassword = configService.get<string>('REDIS_PASSWORD');
+        const redactedUrl = redisUrl.replace(/:\/\/([^:@]*):([^@]*)@/, '://$1:***@');
         const client = new Redis(redisUrl, {
+          ...(redisPassword ? { password: redisPassword } : {}),
           maxRetriesPerRequest: 3,
           retryStrategy(times) {
             return Math.min(times * 100, 3000);
@@ -21,11 +24,11 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
         });
 
         client.on('error', (err) => {
-          logger.warn(`Redis connection error (${redisUrl}): ${err.message}`);
+          logger.warn(`Redis connection error (${redactedUrl}): ${err.message}`);
         });
 
         client.on('connect', () => {
-          logger.log(`Connected to Redis at ${redisUrl}`);
+          logger.log(`Connected to Redis at ${redactedUrl}`);
         });
 
         return client;

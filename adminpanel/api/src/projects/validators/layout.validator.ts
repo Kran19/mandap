@@ -57,8 +57,11 @@ class MandapEdge {
   @IsString()
   endNodeId: string;
 
+  @IsNumber()
+  @Min(0)
+  @Max(10000)
   @IsOptional()
-  requestedLength?: any;
+  requestedLength?: number;
 }
 
 class MandapZone {

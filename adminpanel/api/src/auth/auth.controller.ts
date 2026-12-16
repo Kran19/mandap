@@ -8,8 +8,10 @@ import { VerifyLoginOtpDto } from './dto/verify-otp.dto.js';
 import { ForgotPasswordSendOtpDto, ForgotPasswordResetDto, CheckPhoneDto } from './dto/forgot-password.dto.js';
 import { FileInterceptor } from '@nestjs/platform-express';
 // @ts-ignore
-import { diskStorage } from 'multer';
+import { memoryStorage } from 'multer';
 import { randomUUID } from 'crypto';
+import { mkdir, writeFile } from 'fs/promises';
+import { join } from 'path';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import type { User } from '@prisma/client';
@@ -26,6 +28,36 @@ const ALLOWED_UPLOAD_MIME_EXTENSIONS: Record<string, string> = {
 };
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+function detectMagicBytes(buffer: Buffer): { mime: string; ext: string } | null {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: '.jpg' };
+  }
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return { mime: 'image/png', ext: '.png' };
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { mime: 'image/webp', ext: '.webp' };
+  }
+  if (buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return { mime: 'application/pdf', ext: '.pdf' };
+  }
+  return null;
+}
 
 @Controller('auth')
 export class AuthController {
@@ -96,6 +128,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @Throttle({ default: { limit: 20, ttl: 900000 } })
   @HttpCode(HttpStatus.OK)
   logout(@Body() dto: RefreshDto) {
     return this.authService.logout(dto.refreshToken);
@@ -164,13 +197,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @UseInterceptors(FileInterceptor('file', {
-    storage: diskStorage({
-      destination: './uploads',
-      filename: (_req: any, file: any, cb: any) => {
-        const safeExt = ALLOWED_UPLOAD_MIME_EXTENSIONS[file.mimetype] || '.bin';
-        cb(null, `${randomUUID()}${safeExt}`);
-      },
-    }),
+    storage: memoryStorage(),
     limits: { fileSize: MAX_UPLOAD_BYTES },
     fileFilter: (_req: any, file: any, cb: any) => {
       if (!ALLOWED_UPLOAD_MIME_EXTENSIONS[file.mimetype]) {
@@ -182,10 +209,20 @@ export class AuthController {
       cb(null, true);
     },
   }))
-  uploadFile(@UploadedFile() file: any) {
-    if (!file) {
+  async uploadFile(@UploadedFile() file: any) {
+    if (!file || !file.buffer) {
       throw new BadRequestException('A valid file upload is required.');
     }
-    return { url: `/uploads/${file.filename}` };
+
+    const detected = detectMagicBytes(file.buffer);
+    const normalizedDeclaredMime = file.mimetype === 'image/jpg' ? 'image/jpeg' : file.mimetype;
+    if (!detected || detected.mime !== normalizedDeclaredMime) {
+      throw new BadRequestException('File contents do not match declared MIME type.');
+    }
+
+    await mkdir('./uploads', { recursive: true });
+    const filename = `${randomUUID()}${detected.ext}`;
+    await writeFile(join('./uploads', filename), file.buffer);
+    return { url: `/uploads/${filename}` };
   }
 }

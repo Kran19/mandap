@@ -13,6 +13,12 @@ export class DltSmsProvider implements SmsProvider {
   private readonly entityId = process.env.DLT_ENTITY_ID || '1401805350000060162';
   private readonly route = process.env.DLT_ROUTE || 'TRANS';
 
+  constructor() {
+    if (process.env.NODE_ENV === 'production' && (!process.env.DLT_APIKEY || !process.env.DLT_USERNAME)) {
+      this.logger.warn('DLT_USERNAME / DLT_APIKEY not set in environment; configure explicit credentials in .env.');
+    }
+  }
+
   /**
    * Format the verified DLT Template message:
    * Dear {#var#} Your OTP for verification is {#var#}. Please enter this code to complete the process.
@@ -64,6 +70,7 @@ export class DltSmsProvider implements SmsProvider {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: postData.toString(),
+        signal: AbortSignal.timeout(8000),
       });
 
       const rawText = await response.text();
@@ -146,6 +153,7 @@ export class DltSmsProvider implements SmsProvider {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: postData.toString(),
+        signal: AbortSignal.timeout(8000),
       });
 
       return response.ok;

@@ -6,5 +6,7 @@ screenshots/
 .dart_tool/
 .pub/
 build/
-
+.env
+.env.*
+!.env.example
 

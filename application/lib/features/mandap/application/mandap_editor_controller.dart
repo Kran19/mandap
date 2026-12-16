@@ -178,12 +178,13 @@ class MandapEditorController extends ChangeNotifier {
   }
 
   bool get hasCenterCross {
+    if (layout.edges.values.any((e) => e.id.value.contains('cross'))) {
+      return true;
+    }
     final center = centerControlNode;
     if (center == null) return false;
     return layout.edges.values.any((e) =>
-        e.startNodeId == center.id ||
-        e.endNodeId == center.id ||
-        e.id.value.contains('cross'));
+        e.startNodeId == center.id || e.endNodeId == center.id);
   }
 
   double get fixedCenterX => plotWidth / 2.0;
@@ -803,16 +804,7 @@ class MandapEditorController extends ChangeNotifier {
       final eId = uniqueNodes[i + 1];
       if (sId == eId) continue;
 
-      bool exists = false;
-      for (final existingEdge in layout.edges.values) {
-        if ((existingEdge.startNodeId == sId && existingEdge.endNodeId == eId) ||
-            (existingEdge.startNodeId == eId && existingEdge.endNodeId == sId)) {
-          exists = true;
-          break;
-        }
-      }
-
-      if (!exists) {
+      if (!_hasCoincidentNonTowerEdge(sId, eId)) {
         final newEdge = MandapEdge(
           id: EdgeId('e_sub_${DateTime.now().microsecondsSinceEpoch}_$i'),
           startNodeId: sId,
@@ -823,6 +815,37 @@ class MandapEditorController extends ChangeNotifier {
         executeCommand(CreateTrussMemberCommand(newEdge: newEdge));
       }
     }
+  }
+
+  bool _hasCoincidentNonTowerEdge(NodeId uId, NodeId vId) {
+    final u = layout.getNode(uId);
+    final v = layout.getNode(vId);
+    if (u == null || v == null) return false;
+    final dx = v.x - u.x;
+    final dy = v.elevation - u.elevation;
+    final dz = v.z - u.z;
+    if ((dx * dx + dy * dy + dz * dz) < 0.0025) return true;
+
+    bool samePoint(MandapNode a, MandapNode b) =>
+        (a.x - b.x).abs() < 0.1 &&
+        (a.z - b.z).abs() < 0.1 &&
+        (a.elevation - b.elevation).abs() < 0.1;
+
+    for (final existingEdge in layout.edges.values) {
+      if (existingEdge.role == TrussMemberRole.tower) continue;
+      if ((existingEdge.startNodeId == uId && existingEdge.endNodeId == vId) ||
+          (existingEdge.startNodeId == vId && existingEdge.endNodeId == uId)) {
+        return true;
+      }
+      final es = layout.getNode(existingEdge.startNodeId);
+      final ee = layout.getNode(existingEdge.endNodeId);
+      if (es == null || ee == null) continue;
+      if ((samePoint(es, u) && samePoint(ee, v)) ||
+          (samePoint(es, v) && samePoint(ee, u))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Creates a truss member connecting two nodes or from pen points.
@@ -941,6 +964,11 @@ class MandapEditorController extends ChangeNotifier {
 
     final newEdgeId = edgeId ?? EdgeId('e_pen_${DateTime.now().millisecondsSinceEpoch}');
     final isPillar = (startPt.x == endPt.x) && (startPt.z == endPt.z) && (startPt.y != endPt.y);
+
+    if (!isPillar && _hasCoincidentNonTowerEdge(sNodeId, eNodeId)) {
+      cancelPenDrawing();
+      return true;
+    }
 
     final newEdge = MandapEdge(
       id: newEdgeId,

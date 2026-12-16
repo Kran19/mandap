@@ -92,9 +92,236 @@ class CreateCenterCrossCommand implements MandapCommand {
       return pool.first;
     }
 
-    // Find shared X coordinates on North and South boundary walls
-    final northXSet = northPoles.map((n) => double.parse(n.x.toStringAsFixed(1))).toSet();
-    final sharedXs = southPoles
+    // Only consider poles strictly inside each wall span; corners on minX/maxX/minZ/maxZ
+    // belong to the perpendicular outer wall and must never become cross axes (which would
+    // overlap outer perimeter walls and double-count trusses).
+    final interiorNorthPoles = northPoles
+        .where((n) => n.x > minX + 0.5 && n.x < maxX - 0.5)
+        .toList();
+    final interiorSouthPoles = southPoles
+        .where((n) => n.x > minX + 0.5 && n.x < maxX - 0.5)
+        .toList();
+    final interiorWestPoles = westPoles
+        .where((n) => n.z > minZ + 0.5 && n.z < maxZ - 0.5)
+        .toList();
+    final interiorEastPoles = eastPoles
+        .where((n) => n.z > minZ + 0.5 && n.z < maxZ - 0.5)
+        .toList();
+
+    final hasNorthSouthAxis =
+        interiorNorthPoles.isNotEmpty && interiorSouthPoles.isNotEmpty;
+    final hasWestEastAxis =
+        interiorWestPoles.isNotEmpty && interiorEastPoles.isNotEmpty;
+
+    // Single-bay layouts with only corner poles cannot host an interior cross
+    // without creating new wall poles or overlapping perimeter walls.
+    if (!hasNorthSouthAxis && !hasWestEastAxis) {
+      return currentLayout;
+    }
+
+    final perimCandidates = nodes.values.where(
+      (n) => (n.type == NodeType.corner || n.type == NodeType.perimeterPole) && n.elevation > 0,
+    );
+    final effectiveElevation = perimCandidates.isNotEmpty
+        ? perimCandidates.first.elevation
+        : (elevation > 0 ? elevation : 20.0);
+
+    bool isCoincidentNode(MandapNode a, MandapNode b) =>
+        (a.x - b.x).abs() < 0.05 &&
+        (a.z - b.z).abs() < 0.05 &&
+        (a.elevation - b.elevation).abs() < 0.05;
+
+    bool hasCoincidentEdge(NodeId uId, NodeId vId) {
+      final u = nodes[uId];
+      final v = nodes[vId];
+      if (u == null || v == null || isCoincidentNode(u, v)) return true;
+      for (final existing in edges.values) {
+        if ((existing.startNodeId == uId && existing.endNodeId == vId) ||
+            (existing.startNodeId == vId && existing.endNodeId == uId)) {
+          return true;
+        }
+        final es = nodes[existing.startNodeId];
+        final ee = nodes[existing.endNodeId];
+        if (es == null || ee == null) continue;
+        if ((isCoincidentNode(es, u) && isCoincidentNode(ee, v)) ||
+            (isCoincidentNode(es, v) && isCoincidentNode(ee, u))) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    void connectChainNodes(List<NodeId> chain, String tag) {
+      for (int i = 0; i < chain.length - 1; i++) {
+        final sId = chain[i];
+        final eId = chain[i + 1];
+        if (hasCoincidentEdge(sId, eId)) continue;
+        final eIdVal = EdgeId('e_${tag}_$i');
+        edges[eIdVal] = MandapEdge(
+          id: eIdVal,
+          startNodeId: sId,
+          endNodeId: eId,
+          profile: EdgeProfile.box,
+          role: TrussMemberRole.upper,
+        );
+      }
+    }
+
+    List<NodeId> buildSpanChain({
+      required MandapNode startNode,
+      required MandapNode endNode,
+      required String tag,
+      NodeId? excludeNodeId,
+    }) {
+      final chain = <NodeId>[startNode.id];
+      final poleLocs = _computeArmPoleLocations(
+        bNode: startNode,
+        cNode: endNode,
+        allNodes: nodes,
+        preferredSpacing: preferredPoleSpacing,
+      );
+
+      for (final loc in poleLocs) {
+        final subX = loc.x;
+        final subZ = loc.z;
+
+        NodeId? existingSubId;
+        for (final n in nodes.values) {
+          final dx = n.x - subX;
+          final dz = n.z - subZ;
+          if ((dx * dx + dz * dz) <= 1.0 && n.id != excludeNodeId) {
+            existingSubId = n.id;
+            nodes[n.id] = n.copyWith(
+              support: NodeSupport.pole,
+              type: n.type == NodeType.corner ? NodeType.corner : NodeType.pole,
+            );
+            break;
+          }
+        }
+
+        final subNodeId = existingSubId ?? () {
+          final id = NodeId('n_sub_${tag}_${subX.toInt()}_${subZ.toInt()}');
+          nodes[id] = MandapNode(
+            id: id,
+            x: subX,
+            z: subZ,
+            elevation: effectiveElevation,
+            height: effectiveElevation,
+            type: NodeType.pole,
+            support: NodeSupport.pole,
+            structureId: 'main',
+          );
+          return id;
+        }();
+
+        chain.add(subNodeId);
+      }
+
+      chain.add(endNode.id);
+      return chain;
+    }
+
+    if (!hasNorthSouthAxis || !hasWestEastAxis) {
+      // Single interior cross-bar axis (e.g. 20x40 has mid-poles only on West/East).
+      // Connect the opposing interior boundary poles directly without duplicating outer walls.
+      nodes.removeWhere(
+        (id, n) =>
+            (n.x - targetX).abs() < 0.1 &&
+            (n.z - targetZ).abs() < 0.1 &&
+            n.type == NodeType.controlPoint,
+      );
+
+      if (hasWestEastAxis) {
+        final westZSet = interiorWestPoles.map((n) => double.parse(n.z.toStringAsFixed(1))).toSet();
+        final sharedZs = interiorEastPoles
+            .map((n) => double.parse(n.z.toStringAsFixed(1)))
+            .where((z) => westZSet.contains(z))
+            .toList()
+          ..sort((a, b) => (a - targetZ).abs().compareTo((b - targetZ).abs()));
+
+        double rawCrossZ = sharedZs.isNotEmpty
+            ? sharedZs.first
+            : findBestPole(interiorWestPoles, targetZ, false).z;
+        if ((rawCrossZ - targetZ).abs() <= 1.5) {
+          rawCrossZ = targetZ;
+        }
+
+        var westPole = interiorWestPoles.firstWhere(
+          (n) => (n.z - rawCrossZ).abs() < 1.5,
+          orElse: () => findBestPole(interiorWestPoles, rawCrossZ, false),
+        );
+        var eastPole = interiorEastPoles.firstWhere(
+          (n) => (n.z - rawCrossZ).abs() < 1.5,
+          orElse: () => findBestPole(interiorEastPoles, rawCrossZ, false),
+        );
+
+        if ((westPole.z - rawCrossZ).abs() <= 1.5) {
+          westPole = westPole.copyWith(z: rawCrossZ);
+          nodes[westPole.id] = westPole;
+        }
+        if ((eastPole.z - rawCrossZ).abs() <= 1.5) {
+          eastPole = eastPole.copyWith(z: rawCrossZ);
+          nodes[eastPole.id] = eastPole;
+        }
+
+        final chain = buildSpanChain(
+          startNode: westPole,
+          endNode: eastPole,
+          tag: 'cross_west',
+        );
+        connectChainNodes(chain, 'cross_west');
+      } else {
+        final northXSet = interiorNorthPoles.map((n) => double.parse(n.x.toStringAsFixed(1))).toSet();
+        final sharedXs = interiorSouthPoles
+            .map((n) => double.parse(n.x.toStringAsFixed(1)))
+            .where((x) => northXSet.contains(x))
+            .toList()
+          ..sort((a, b) => (a - targetX).abs().compareTo((b - targetX).abs()));
+
+        double rawCrossX = sharedXs.isNotEmpty
+            ? sharedXs.first
+            : findBestPole(interiorNorthPoles, targetX, true).x;
+        if ((rawCrossX - targetX).abs() <= 1.5) {
+          rawCrossX = targetX;
+        }
+
+        var northPole = interiorNorthPoles.firstWhere(
+          (n) => (n.x - rawCrossX).abs() < 1.5,
+          orElse: () => findBestPole(interiorNorthPoles, rawCrossX, true),
+        );
+        var southPole = interiorSouthPoles.firstWhere(
+          (n) => (n.x - rawCrossX).abs() < 1.5,
+          orElse: () => findBestPole(interiorSouthPoles, rawCrossX, true),
+        );
+
+        if ((northPole.x - rawCrossX).abs() <= 1.5) {
+          northPole = northPole.copyWith(x: rawCrossX);
+          nodes[northPole.id] = northPole;
+        }
+        if ((southPole.x - rawCrossX).abs() <= 1.5) {
+          southPole = southPole.copyWith(x: rawCrossX);
+          nodes[southPole.id] = southPole;
+        }
+
+        final chain = buildSpanChain(
+          startNode: northPole,
+          endNode: southPole,
+          tag: 'cross_north',
+        );
+        connectChainNodes(chain, 'cross_north');
+      }
+
+      return MandapLayout(
+        nodes: nodes,
+        edges: edges,
+        zones: currentLayout.zones,
+      );
+    }
+
+    // Both axes have strictly interior poles: build full 4-way center cross (+).
+    // Find shared interior X coordinates on North and South boundary walls
+    final northXSet = interiorNorthPoles.map((n) => double.parse(n.x.toStringAsFixed(1))).toSet();
+    final sharedXs = interiorSouthPoles
         .map((n) => double.parse(n.x.toStringAsFixed(1)))
         .where((x) => northXSet.contains(x))
         .toList()
@@ -102,15 +329,15 @@ class CreateCenterCrossCommand implements MandapCommand {
 
     double rawCrossX = sharedXs.isNotEmpty
         ? sharedXs.first
-        : findBestPole(northPoles, targetX, true).x;
+        : findBestPole(interiorNorthPoles, targetX, true).x;
     if ((rawCrossX - targetX).abs() <= 1.5) {
       rawCrossX = targetX;
     }
     final double crossX = rawCrossX;
 
-    // Find shared Z coordinates on West and East boundary walls
-    final westZSet = westPoles.map((n) => double.parse(n.z.toStringAsFixed(1))).toSet();
-    final sharedZs = eastPoles
+    // Find shared interior Z coordinates on West and East boundary walls
+    final westZSet = interiorWestPoles.map((n) => double.parse(n.z.toStringAsFixed(1))).toSet();
+    final sharedZs = interiorEastPoles
         .map((n) => double.parse(n.z.toStringAsFixed(1)))
         .where((z) => westZSet.contains(z))
         .toList()
@@ -118,27 +345,27 @@ class CreateCenterCrossCommand implements MandapCommand {
 
     double rawCrossZ = sharedZs.isNotEmpty
         ? sharedZs.first
-        : findBestPole(westPoles, targetZ, false).z;
+        : findBestPole(interiorWestPoles, targetZ, false).z;
     if ((rawCrossZ - targetZ).abs() <= 1.5) {
       rawCrossZ = targetZ;
     }
     final double crossZ = rawCrossZ;
 
-    var northPole = northPoles.firstWhere(
+    var northPole = interiorNorthPoles.firstWhere(
       (n) => (n.x - crossX).abs() < 1.5,
-      orElse: () => findBestPole(northPoles, crossX, true),
+      orElse: () => findBestPole(interiorNorthPoles, crossX, true),
     );
-    var southPole = southPoles.firstWhere(
+    var southPole = interiorSouthPoles.firstWhere(
       (n) => (n.x - crossX).abs() < 1.5,
-      orElse: () => findBestPole(southPoles, crossX, true),
+      orElse: () => findBestPole(interiorSouthPoles, crossX, true),
     );
-    var westPole = westPoles.firstWhere(
+    var westPole = interiorWestPoles.firstWhere(
       (n) => (n.z - crossZ).abs() < 1.5,
-      orElse: () => findBestPole(westPoles, crossZ, false),
+      orElse: () => findBestPole(interiorWestPoles, crossZ, false),
     );
-    var eastPole = eastPoles.firstWhere(
+    var eastPole = interiorEastPoles.firstWhere(
       (n) => (n.z - crossZ).abs() < 1.5,
-      orElse: () => findBestPole(eastPoles, crossZ, false),
+      orElse: () => findBestPole(interiorEastPoles, crossZ, false),
     );
 
     // Precise alignment of perimeter poles to cross axes
@@ -162,9 +389,6 @@ class CreateCenterCrossCommand implements MandapCommand {
     // Remove any 2D-only un-elevated control point center dot if present
     nodes.removeWhere((id, n) => (n.x - targetX).abs() < 0.1 && (n.z - targetZ).abs() < 0.1 && n.type == NodeType.controlPoint);
 
-    final perimCandidates = nodes.values.where((n) => (n.type == NodeType.corner || n.type == NodeType.perimeterPole) && n.elevation > 0);
-    final effectiveElevation = perimCandidates.isNotEmpty ? perimCandidates.first.elevation : (elevation > 0 ? elevation : 20.0);
-
     final centerId = NodeId('n_center_${crossX.toInt()}_${crossZ.toInt()}');
     nodes[centerId] = MandapNode(
       id: centerId,
@@ -185,70 +409,17 @@ class CreateCenterCrossCommand implements MandapCommand {
       (boundaryId: westPole.id, tag: 'cross_west'),
     ];
 
-    final spacing = preferredPoleSpacing > 0 ? preferredPoleSpacing : 30.0;
-
     for (final arm in armDefinitions) {
       final bNode = nodes[arm.boundaryId]!;
       final cNode = nodes[centerId]!;
 
-      final chain = <NodeId>[arm.boundaryId];
-      final poleLocs = _computeArmPoleLocations(
-        bNode: bNode,
-        cNode: cNode,
-        allNodes: nodes,
-        preferredSpacing: preferredPoleSpacing,
+      final chain = buildSpanChain(
+        startNode: bNode,
+        endNode: cNode,
+        tag: arm.tag,
+        excludeNodeId: centerId,
       );
-
-      for (final loc in poleLocs) {
-        final subX = loc.x;
-        final subZ = loc.z;
-
-        // Find existing node or create one
-        NodeId? existingSubId;
-        for (final n in nodes.values) {
-          final dx = n.x - subX;
-          final dz = n.z - subZ;
-          if ((dx * dx + dz * dz) <= 1.0 && n.id != centerId) {
-            existingSubId = n.id;
-            nodes[n.id] = n.copyWith(
-              support: NodeSupport.pole,
-              type: n.type == NodeType.corner ? NodeType.corner : NodeType.pole,
-            );
-            break;
-          }
-        }
-
-        final subNodeId = existingSubId ?? () {
-          final id = NodeId('n_sub_${arm.tag}_${subX.toInt()}_${subZ.toInt()}');
-          nodes[id] = MandapNode(
-            id: id,
-            x: subX,
-            z: subZ,
-            elevation: effectiveElevation,
-            height: effectiveElevation,
-            type: NodeType.pole,
-            support: NodeSupport.pole,
-            structureId: 'main',
-          );
-          return id;
-        }();
-
-        chain.add(subNodeId);
-      }
-
-      chain.add(centerId);
-
-      // Connect consecutive nodes in chain with upper box truss edges
-      for (int i = 0; i < chain.length - 1; i++) {
-        final eId = EdgeId('e_${arm.tag}_$i');
-        edges[eId] = MandapEdge(
-          id: eId,
-          startNodeId: chain[i],
-          endNodeId: chain[i + 1],
-          profile: EdgeProfile.box,
-          role: TrussMemberRole.upper,
-        );
-      }
+      connectChainNodes(chain, arm.tag);
     }
 
     return MandapLayout(

@@ -4,6 +4,8 @@ import AdminSessionTimeout, {
   ADMIN_IDLE_TIMEOUT_MS,
   ADMIN_WARNING_BEFORE_LOGOUT_MS,
 } from './AdminSessionTimeout';
+import Header from './Header';
+import { CurrentAdminUser } from '@/types';
 
 const replaceMock = vi.fn();
 const refreshMock = vi.fn();
@@ -11,9 +13,20 @@ const refreshMock = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({
     replace: replaceMock,
+    push: vi.fn(),
     refresh: refreshMock,
   }),
 }));
+
+const mockUser: CurrentAdminUser = {
+  id: 'admin-1',
+  email: 'admin@mandap.fake',
+  firstName: 'Super',
+  lastName: 'Admin',
+  phone: null,
+  status: 'ACTIVE',
+  roles: [],
+};
 
 describe('AdminSessionTimeout', () => {
   beforeEach(() => {
@@ -30,6 +43,27 @@ describe('AdminSessionTimeout', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('displays live 02:00:00 header timer counting down and resets on click', async () => {
+    render(
+      <AdminSessionTimeout enabled={true}>
+        <Header user={mockUser} setSidebarOpen={vi.fn()} />
+      </AdminSessionTimeout>,
+    );
+
+    const pill = screen.getByTestId('admin-session-timer');
+    expect(pill).toHaveTextContent('02:00:00');
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(pill).toHaveTextContent('01:59:55');
+
+    await act(async () => {
+      fireEvent.click(pill);
+    });
+    expect(pill).toHaveTextContent('02:00:00');
   });
 
   it('shows centered warning before 2h timeout and logs out automatically at 2 hours', async () => {

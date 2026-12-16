@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Menu, LogOut, Settings } from 'lucide-react';
+import { Clock, Menu, LogOut, Settings } from 'lucide-react';
 import { CurrentAdminUser } from '@/types';
+import { formatCountdownHms, useSessionTimeout } from './AdminSessionTimeout';
 
 interface HeaderProps {
   user: CurrentAdminUser | null;
@@ -12,6 +13,7 @@ interface HeaderProps {
 
 export default function Header({ user, setSidebarOpen }: HeaderProps) {
   const router = useRouter();
+  const { remainingSeconds, resetSessionTimer } = useSessionTimeout();
 
   const handleLogout = async () => {
     try {
@@ -43,16 +45,32 @@ export default function Header({ user, setSidebarOpen }: HeaderProps) {
         <h1 className="text-xl font-semibold text-gray-900 hidden sm:block">Admin Console</h1>
       </div>
 
-      <div className="flex items-center space-x-4">
+      <div className="flex items-center space-x-3 sm:space-x-4">
+        {user && remainingSeconds !== null && (
+          <button
+            type="button"
+            onClick={resetSessionTimer}
+            data-testid="admin-session-timer"
+            title="Auto sign-out after 2 hours of inactivity (click or move to reset)"
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ring-inset transition-colors cursor-pointer ${
+              remainingSeconds <= 300
+                ? 'bg-amber-50 text-amber-700 ring-amber-200 hover:bg-amber-100'
+                : 'bg-slate-100 text-slate-700 ring-slate-200 hover:bg-slate-200/70'
+            }`}
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{formatCountdownHms(remainingSeconds)}</span>
+          </button>
+        )}
         {user && (
           <div className="flex items-center">
             <Link
               href="/admin/settings"
-              className="flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors mr-4"
+              className="flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-blue-600 transition-colors"
               title="Account Settings"
             >
               <Settings className="w-4 h-4 text-gray-400" />
-              <span>
+              <span className="hidden md:inline">
                 {user.firstName || user.lastName ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : 'Admin'} ({user.email})
               </span>
             </Link>

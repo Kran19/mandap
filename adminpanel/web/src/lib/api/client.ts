@@ -1,8 +1,17 @@
 import { cookies } from 'next/headers';
 import { ApiError } from '@/types';
+import {
+  ADMIN_IDLE_TIMEOUT_SECONDS,
+  ADMIN_LAST_ACTIVE_COOKIE,
+  getCachedRefreshedTokens,
+  isJwtExpiredOrExpiring,
+  refreshSessionTokens,
+} from '@/lib/auth/session';
 
 // The server-side API_URL defaults to http://localhost:3000 but can be configured in .env
 const API_URL = process.env.API_URL || 'http://localhost:3000';
+
+export { ADMIN_IDLE_TIMEOUT_SECONDS, ADMIN_LAST_ACTIVE_COOKIE };
 
 class ApiException extends Error {
   public status: number;
@@ -24,9 +33,6 @@ async function getRefreshToken() {
   const cookieStore = await cookies();
   return cookieStore.get('refreshToken')?.value;
 }
-
-export const ADMIN_IDLE_TIMEOUT_SECONDS = 2 * 60 * 60; // 2 hours
-export const ADMIN_LAST_ACTIVE_COOKIE = 'adminLastActive';
 
 export async function clearAuthCookies() {
   try {
@@ -65,7 +71,7 @@ export async function setAuthCookies(accessToken: string, refreshToken: string) 
       maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
     });
   } catch {
-    // Ignore error in Server Components where cookies are read-only
+    // Server Components cannot mutate cookies directly (proxy.ts handles proactive refresh before SSR)
   }
 }
 
@@ -73,10 +79,22 @@ export async function touchAdminSessionActivity() {
   try {
     const cookieStore = await cookies();
     const isSecure = process.env.HTTPS_ENABLED === 'true';
-    const accessToken = cookieStore.get('accessToken')?.value;
-    const refreshToken = cookieStore.get('refreshToken')?.value;
+    let accessToken = cookieStore.get('accessToken')?.value;
+    let refreshToken = cookieStore.get('refreshToken')?.value;
 
-    if (!accessToken && !refreshToken) return;
+    if (!accessToken && !refreshToken) return false;
+
+    // Proactively rotate tokens from this Route Handler (writable cookies) before SSR hits 401
+    if (refreshToken && isJwtExpiredOrExpiring(accessToken, 5 * 60 * 1000)) {
+      const { tokens, authRejected } = await refreshSessionTokens(refreshToken, API_URL);
+      if (tokens) {
+        accessToken = tokens.accessToken;
+        refreshToken = tokens.refreshToken;
+      } else if (authRejected) {
+        await clearAuthCookies();
+        return false;
+      }
+    }
 
     cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, String(Date.now()), {
       httpOnly: true,
@@ -104,55 +122,46 @@ export async function touchAdminSessionActivity() {
         maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
       });
     }
+    return true;
   } catch {
-    // Ignore error in Server Components where cookies are read-only
+    return false;
   }
 }
 
-// Deduplicate concurrent refreshes per refresh token so sessions stay isolated across requests
-const activeRefreshes = new Map<string, Promise<boolean>>();
-
-async function handleTokenRefresh(): Promise<boolean> {
+async function handleTokenRefresh(): Promise<string | null> {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) {
-    return false;
+    return null;
   }
 
-  const existing = activeRefreshes.get(refreshToken);
-  if (existing) {
-    return existing;
-  }
-
-  const refreshJob = (async () => {
-    try {
-      const res = await fetch(`${API_URL}/api/v1/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-
-      if (!res.ok) {
-        await clearAuthCookies();
-        return false;
-      }
-
-      const data = await res.json();
-      await setAuthCookies(data.accessToken, data.refreshToken);
-      return true;
-    } catch {
+  const { tokens, authRejected } = await refreshSessionTokens(refreshToken, API_URL);
+  if (!tokens) {
+    if (authRejected) {
       await clearAuthCookies();
-      return false;
-    } finally {
-      activeRefreshes.delete(refreshToken);
     }
-  })();
+    return null;
+  }
 
-  activeRefreshes.set(refreshToken, refreshJob);
-  return refreshJob;
+  await setAuthCookies(tokens.accessToken, tokens.refreshToken);
+  return tokens.accessToken;
 }
 
 export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   let token = await getAccessToken();
+  const refreshToken = await getRefreshToken();
+
+  // If proxy/previous call just rotated this refresh token during an overlapping SSR request, reuse it
+  if (refreshToken) {
+    const cached = getCachedRefreshedTokens(refreshToken);
+    if (cached) {
+      token = cached.accessToken;
+    } else if (!token || isJwtExpiredOrExpiring(token, 30_000)) {
+      const refreshedAccess = await handleTokenRefresh();
+      if (refreshedAccess) {
+        token = refreshedAccess;
+      }
+    }
+  }
 
   const headers = {
     'Content-Type': 'application/json',
@@ -168,19 +177,14 @@ export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): 
     headers,
   });
 
-  if (res.status === 401 && token) {
-    // Attempt to refresh
-    const refreshed = await handleTokenRefresh();
-    if (refreshed) {
-      // Retry with new token
-      token = await getAccessToken();
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-        res = await fetch(`${API_URL}${endpoint}`, {
-          ...options,
-          headers,
-        });
-      }
+  if (res.status === 401 && (token || refreshToken)) {
+    const refreshedAccess = await handleTokenRefresh();
+    if (refreshedAccess) {
+      headers['Authorization'] = `Bearer ${refreshedAccess}`;
+      res = await fetch(`${API_URL}${endpoint}`, {
+        ...options,
+        headers,
+      });
     }
   }
 

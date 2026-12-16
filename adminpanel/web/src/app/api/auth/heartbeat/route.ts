@@ -11,6 +11,9 @@ export async function POST() {
     return NextResponse.json({ active: false }, { status: 401 });
   }
 
-  await touchAdminSessionActivity();
+  const active = await touchAdminSessionActivity();
+  if (!active) {
+    return NextResponse.json({ active: false }, { status: 401 });
+  }
   return NextResponse.json({ active: true });
 }

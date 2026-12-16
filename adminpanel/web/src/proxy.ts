@@ -1,38 +1,20 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import {
+  ADMIN_IDLE_TIMEOUT_MS,
+  ADMIN_IDLE_TIMEOUT_SECONDS,
+  ADMIN_LAST_ACTIVE_COOKIE,
+  buildUpdatedCookieHeader,
+  decodeJwtPayload,
+  hasValidUnexpiredJwtStructure,
+  isJwtExpiredOrExpiring,
+  refreshSessionTokens,
+} from '@/lib/auth/session';
 
-const ADMIN_IDLE_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
-const ADMIN_IDLE_TIMEOUT_SECONDS = 2 * 60 * 60;
-const ADMIN_LAST_ACTIVE_COOKIE = 'adminLastActive';
+const API_URL = process.env.API_URL || 'http://localhost:3000';
 
 // Protected routes require authentication
 const isProtectedRoute = (path: string) => path.startsWith('/admin');
-
-function decodeJwtPayload(token: string | undefined): { exp?: number; iat?: number; sub?: string } | null {
-  if (!token) return null;
-  const parts = token.split('.');
-  if (parts.length !== 3 || !parts[1]) return null;
-  try {
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
-    const payload = JSON.parse(atob(padded)) as { exp?: number; iat?: number; sub?: string };
-    if (!payload || typeof payload.sub !== 'string' || !payload.sub) {
-      return null;
-    }
-    return payload;
-  } catch {
-    return null;
-  }
-}
-
-function hasValidUnexpiredJwtStructure(token: string | undefined): boolean {
-  const payload = decodeJwtPayload(token);
-  if (!payload) return false;
-  if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
-    return false;
-  }
-  return true;
-}
 
 function isIdleExpired(request: NextRequest, fallbackToken: string | undefined): boolean {
   const rawLastActive = request.cookies.get(ADMIN_LAST_ACTIVE_COOKIE)?.value;
@@ -50,17 +32,37 @@ function isIdleExpired(request: NextRequest, fallbackToken: string | undefined):
   return false;
 }
 
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const rawAccessToken = request.cookies.get('accessToken')?.value;
-  const rawRefreshToken = request.cookies.get('refreshToken')?.value;
+  let rawAccessToken = request.cookies.get('accessToken')?.value;
+  let rawRefreshToken = request.cookies.get('refreshToken')?.value;
 
   const hasValidAccess = hasValidUnexpiredJwtStructure(rawAccessToken);
   const hasValidRefresh = hasValidUnexpiredJwtStructure(rawRefreshToken);
   const hasActiveJwtSession = hasValidAccess || hasValidRefresh;
   const timedOut = hasActiveJwtSession && isIdleExpired(request, rawRefreshToken || rawAccessToken);
-  const hasValidSessionToken = hasActiveJwtSession && !timedOut;
+  let hasValidSessionToken = hasActiveJwtSession && !timedOut;
+  let rotatedTokens: { accessToken: string; refreshToken: string } | null = null;
+
+  // Proactively refresh expired/near-expired 15m accessTokens in middleware (writable cookies!)
+  // before SSR Server Components render, preventing un-writable refresh-token rotation lockouts.
+  if (
+    isProtectedRoute(pathname) &&
+    hasValidSessionToken &&
+    hasValidRefresh &&
+    rawRefreshToken &&
+    isJwtExpiredOrExpiring(rawAccessToken, 2 * 60 * 1000)
+  ) {
+    const { tokens, authRejected } = await refreshSessionTokens(rawRefreshToken, API_URL);
+    if (tokens) {
+      rotatedTokens = tokens;
+      rawAccessToken = tokens.accessToken;
+      rawRefreshToken = tokens.refreshToken;
+    } else if (authRejected && !hasValidAccess) {
+      hasValidSessionToken = false;
+    }
+  }
 
   if (isProtectedRoute(pathname) && !hasValidSessionToken) {
     const url = request.nextUrl.clone();
@@ -82,18 +84,57 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const response = NextResponse.next();
   if (isProtectedRoute(pathname) && hasValidSessionToken) {
-    const isSecure = process.env.HTTPS_ENABLED === 'true';
-    response.cookies.set(ADMIN_LAST_ACTIVE_COOKIE, String(Date.now()), {
+    const nowStr = String(Date.now());
+    const isSecure =
+      process.env.HTTPS_ENABLED === 'true' ||
+      request.headers.get('x-forwarded-proto') === 'https';
+
+    const requestHeaders = new Headers(request.headers);
+    const cookieUpdates: Record<string, string> = {
+      [ADMIN_LAST_ACTIVE_COOKIE]: nowStr,
+    };
+    if (rotatedTokens) {
+      cookieUpdates.accessToken = rotatedTokens.accessToken;
+      cookieUpdates.refreshToken = rotatedTokens.refreshToken;
+    }
+    requestHeaders.set(
+      'cookie',
+      buildUpdatedCookieHeader(request.headers.get('cookie'), cookieUpdates),
+    );
+
+    const response = NextResponse.next({
+      request: { headers: requestHeaders },
+    });
+
+    if (rotatedTokens) {
+      response.cookies.set('accessToken', rotatedTokens.accessToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+      });
+      response.cookies.set('refreshToken', rotatedTokens.refreshToken, {
+        httpOnly: true,
+        secure: isSecure,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+      });
+    }
+
+    response.cookies.set(ADMIN_LAST_ACTIVE_COOKIE, nowStr, {
       httpOnly: true,
       secure: isSecure,
       sameSite: 'lax',
       path: '/',
       maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
     });
+    return response;
   }
-  return response;
+
+  return NextResponse.next();
 }
 
 export const config = {

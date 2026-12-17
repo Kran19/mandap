@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -211,7 +212,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             verifiedPaid = true;
           }
         } catch (e) {
-          debugPrint('Checkout verification failed: $e');
+          if (kDebugMode) debugPrint('Checkout verification failed: $e');
         }
       }
 
@@ -235,7 +236,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
       try {
         await coordinator.bootstrap();
       } catch (e) {
-        debugPrint('Bootstrap refresh: $e');
+        if (kDebugMode) debugPrint('Bootstrap refresh: $e');
       }
 
       if (mounted) {
@@ -342,7 +343,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   alignment: Alignment.topRight,
                   cacheWidth: 900,
                   errorBuilder: (ctx, err, _) {
-                    debugPrint('RAZORBG LOAD ERROR: $err');
+                    if (kDebugMode) debugPrint('RAZORBG LOAD ERROR: $err');
                     return Container(color: const Color(0xFF090A0C));
                   },
                 ),
@@ -356,9 +357,9 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                       begin: Alignment.centerLeft,
                       end: Alignment.centerRight,
                       colors: [
-                        const Color(0xFF090A0C).withOpacity(0.92),
-                        const Color(0xFF090A0C).withOpacity(0.55),
-                        const Color(0xFF090A0C).withOpacity(0.15),
+                        const Color(0xFF090A0C).withValues(alpha: 0.92),
+                        const Color(0xFF090A0C).withValues(alpha: 0.55),
+                        const Color(0xFF090A0C).withValues(alpha: 0.15),
                       ],
                       stops: const [0.0, 0.48, 0.90],
                     ),
@@ -375,9 +376,9 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                       end: Alignment.bottomCenter,
                       colors: [
                         Colors.transparent,
-                        const Color(0xFF090A0C).withOpacity(0.25),
-                        const Color(0xFF090A0C).withOpacity(0.78),
-                        const Color(0xFF090A0C).withOpacity(0.98),
+                        const Color(0xFF090A0C).withValues(alpha: 0.25),
+                        const Color(0xFF090A0C).withValues(alpha: 0.78),
+                        const Color(0xFF090A0C).withValues(alpha: 0.98),
                       ],
                       stops: const [0.0, 0.28, 0.65, 0.88],
                     ),
@@ -524,7 +525,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
               : 'Your $_trialDays-day free trial has concluded.\nSubscribe to a plan to continue using Mandap Builder.',
           style: TextStyle(
             fontSize: 14,
-            color: Colors.white.withOpacity(0.72),
+            color: Colors.white.withValues(alpha: 0.72),
             height: 1.35,
           ),
         ),
@@ -537,9 +538,9 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.12),
+        color: Colors.red.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.red.withOpacity(0.4)),
+        border: Border.all(color: Colors.red.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
@@ -578,19 +579,19 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
                   decoration: BoxDecoration(
                     color: isYearlySelected
-                        ? const Color(0xFF241C10).withOpacity(0.88)
-                        : const Color(0xFF131518).withOpacity(0.85),
+                        ? const Color(0xFF241C10).withValues(alpha: 0.88)
+                        : const Color(0xFF131518).withValues(alpha: 0.85),
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: isYearlySelected
                           ? const Color(0xFFE5C07B)
-                          : Colors.white.withOpacity(0.12),
+                          : Colors.white.withValues(alpha: 0.12),
                       width: isYearlySelected ? 1.8 : 1.0,
                     ),
                     boxShadow: isYearlySelected
                         ? [
                             BoxShadow(
-                              color: const Color(0xFFE5C07B).withOpacity(0.22),
+                              color: const Color(0xFFE5C07B).withValues(alpha: 0.22),
                               blurRadius: 16,
                               spreadRadius: 1,
                               offset: const Offset(0, 4),
@@ -624,7 +625,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                               border: Border.all(
                                 color: isYearlySelected
                                     ? const Color(0xFFE5C07B)
-                                    : Colors.white.withOpacity(0.3),
+                                    : Colors.white.withValues(alpha: 0.3),
                                 width: 1.5,
                               ),
                             ),
@@ -674,7 +675,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                               '₹${_formatInr(_originalYearlyPrice)}',
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: Colors.white.withOpacity(0.55),
+                                color: Colors.white.withValues(alpha: 0.55),
                                 decoration: TextDecoration.lineThrough,
                                 decorationColor: const Color(0xFFFF5252),
                                 decorationThickness: 2,
@@ -713,7 +714,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                       borderRadius: BorderRadius.circular(8),
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.3),
+                          color: Colors.black.withValues(alpha: 0.3),
                           blurRadius: 4,
                           offset: const Offset(0, 2),
                         ),
@@ -756,19 +757,19 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
               padding: const EdgeInsets.fromLTRB(14, 18, 14, 14),
               decoration: BoxDecoration(
                 color: !isYearlySelected
-                    ? const Color(0xFF241C10).withOpacity(0.88)
-                    : const Color(0xFF131518).withOpacity(0.85),
+                    ? const Color(0xFF241C10).withValues(alpha: 0.88)
+                    : const Color(0xFF131518).withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: !isYearlySelected
                       ? const Color(0xFFE5C07B)
-                      : Colors.white.withOpacity(0.12),
+                      : Colors.white.withValues(alpha: 0.12),
                   width: !isYearlySelected ? 1.8 : 1.0,
                 ),
                 boxShadow: !isYearlySelected
                     ? [
                         BoxShadow(
-                          color: const Color(0xFFE5C07B).withOpacity(0.22),
+                          color: const Color(0xFFE5C07B).withValues(alpha: 0.22),
                           blurRadius: 16,
                           spreadRadius: 1,
                           offset: const Offset(0, 4),
@@ -802,7 +803,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                           border: Border.all(
                             color: !isYearlySelected
                                 ? const Color(0xFFE5C07B)
-                                : Colors.white.withOpacity(0.3),
+                                : Colors.white.withValues(alpha: 0.3),
                             width: 1.5,
                           ),
                         ),
@@ -852,7 +853,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                           '₹${_formatInr(_originalMonthlyPrice)}',
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: Colors.white.withOpacity(0.55),
+                            color: Colors.white.withValues(alpha: 0.55),
                             decoration: TextDecoration.lineThrough,
                             decorationColor: const Color(0xFFFF5252),
                             decorationThickness: 2,
@@ -894,7 +895,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF1E170E).withOpacity(0.85),
+        color: const Color(0xFF1E170E).withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFF6B5328), width: 1.0),
       ),
@@ -928,15 +929,15 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFF14171D).withOpacity(0.85),
+        color: const Color(0xFF14171D).withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: goldColor.withOpacity(0.22),
+          color: goldColor.withValues(alpha: 0.22),
           width: 1.0,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.25),
+            color: Colors.black.withValues(alpha: 0.25),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -1030,7 +1031,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
     return Container(
       width: 1,
       margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      color: Colors.white.withOpacity(0.12),
+      color: Colors.white.withValues(alpha: 0.12),
     );
   }
 
@@ -1064,7 +1065,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFF111419).withOpacity(0.92),
+        color: const Color(0xFF111419).withValues(alpha: 0.92),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: const Color(0xFF242A36), width: 1.0),
       ),
@@ -1106,7 +1107,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             '100% secure payment gateway powered by Razorpay. Supports UPI, Google Pay, PhonePe, Paytm, Debit/Credit Cards & Net Banking.',
             style: TextStyle(
               fontSize: 11.5,
-              color: Colors.white.withOpacity(0.60),
+              color: Colors.white.withValues(alpha: 0.60),
               height: 1.4,
             ),
           ),
@@ -1132,7 +1133,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             borderRadius: BorderRadius.circular(27),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFD4A353).withOpacity(0.35),
+                color: const Color(0xFFD4A353).withValues(alpha: 0.35),
                 blurRadius: 14,
                 offset: const Offset(0, 4),
               ),
@@ -1211,9 +1212,9 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             'Terms',
             style: TextStyle(
               fontSize: 12.5,
-              color: Colors.white.withOpacity(0.55),
+              color: Colors.white.withValues(alpha: 0.55),
               decoration: TextDecoration.underline,
-              decorationColor: Colors.white.withOpacity(0.35),
+              decorationColor: Colors.white.withValues(alpha: 0.35),
             ),
           ),
         ),
@@ -1221,7 +1222,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
           padding: const EdgeInsets.symmetric(horizontal: 14),
           child: Text(
             '|',
-            style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.35)),
+            style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.35)),
           ),
         ),
         GestureDetector(
@@ -1255,9 +1256,9 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             'Privacy',
             style: TextStyle(
               fontSize: 12.5,
-              color: Colors.white.withOpacity(0.55),
+              color: Colors.white.withValues(alpha: 0.55),
               decoration: TextDecoration.underline,
-              decorationColor: Colors.white.withOpacity(0.35),
+              decorationColor: Colors.white.withValues(alpha: 0.35),
             ),
           ),
         ),
@@ -1276,7 +1277,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
         backgroundColor: const Color(0xFF131518),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: const Color(0xFFE5C07B).withOpacity(0.25), width: 1.2),
+          side: BorderSide(color: const Color(0xFFE5C07B).withValues(alpha: 0.25), width: 1.2),
         ),
         titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
         contentPadding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1322,7 +1323,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.45,
-                      color: Colors.white.withOpacity(0.75),
+                      color: Colors.white.withValues(alpha: 0.75),
                     ),
                   ),
                   const SizedBox(height: 14),

@@ -16,7 +16,7 @@ class SettingsDialog extends StatefulWidget {
   static Future<void> show(BuildContext context) {
     return showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.80),
+      barrierColor: Colors.black.withValues(alpha: 0.80),
       builder: (ctx) => const SettingsDialog(),
     );
   }
@@ -107,18 +107,18 @@ class _SettingsDialogState extends State<SettingsDialog> {
           color: darkBg,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: goldColor.withOpacity(0.35),
+            color: goldColor.withValues(alpha: 0.35),
             width: 1.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: goldColor.withOpacity(0.15),
+              color: goldColor.withValues(alpha: 0.15),
               blurRadius: 30,
               spreadRadius: 1,
               offset: const Offset(0, 8),
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(0.85),
+              color: Colors.black.withValues(alpha: 0.85),
               blurRadius: 40,
               spreadRadius: 4,
             ),
@@ -141,7 +141,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: goldColor.withOpacity(0.45), width: 1.2),
+                      border: Border.all(color: goldColor.withValues(alpha: 0.45), width: 1.2),
                     ),
                     child: const Center(
                       child: Icon(Icons.settings_outlined, color: goldColor, size: 22),
@@ -176,7 +176,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
             ),
 
-            Divider(color: Colors.white.withOpacity(0.08), height: 1),
+            Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
 
             // Scrollable Content
             Expanded(
@@ -192,7 +192,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       decoration: BoxDecoration(
                         color: cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white.withOpacity(0.08)),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                       ),
                       child: Row(
                         children: [
@@ -216,7 +216,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                 const SizedBox(height: 2),
                                 Text(
                                   displayContact,
-                                  style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.6)),
+                                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.6)),
                                 ),
                               ],
                             ),
@@ -251,7 +251,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       decoration: BoxDecoration(
                         color: cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: goldColor.withOpacity(0.25)),
+                        border: Border.all(color: goldColor.withValues(alpha: 0.25)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -273,7 +273,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                     coordinator.isFreeTrial
                                         ? '${coordinator.remainingFreeDays} ${coordinator.remainingFreeDays == 1 ? 'day' : 'days'} remaining in trial'
                                         : '₹$formattedYearly / year active',
-                                    style: TextStyle(fontSize: 11.5, color: goldColor.withOpacity(0.9)),
+                                    style: TextStyle(fontSize: 11.5, color: goldColor.withValues(alpha: 0.9)),
                                   ),
                                 ],
                               ),
@@ -315,7 +315,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       decoration: BoxDecoration(
                         color: cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white.withOpacity(0.08)),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                       ),
                       child: InkWell(
                         onTap: () async {
@@ -338,7 +338,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                                     ),
                                     Text(
                                       '${currentLang.nativeName} (${currentLang.englishName})',
-                                      style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 11),
+                                      style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 11),
                                     ),
                                   ],
                                 ),
@@ -360,7 +360,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       decoration: BoxDecoration(
                         color: cardBg,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white.withOpacity(0.08)),
+                        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
                       ),
                       child: Row(
                         children: [
@@ -414,7 +414,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       children: [
                         Text(
                           'Mandap Builder v3.0.4',
-                          style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11.5),
+                          style: TextStyle(color: Colors.white.withValues(alpha: 0.4), fontSize: 11.5),
                         ),
                         TextButton.icon(
                           onPressed: () {
@@ -442,7 +442,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   Widget _buildSectionHeader(String title, IconData icon) {
     return Row(
       children: [
-        Icon(icon, size: 13, color: const Color(0xFFE5C07B).withOpacity(0.75)),
+        Icon(icon, size: 13, color: const Color(0xFFE5C07B).withValues(alpha: 0.75)),
         const SizedBox(width: 6),
         Text(
           title,
@@ -450,7 +450,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             fontSize: 10.5,
             fontWeight: FontWeight.bold,
             letterSpacing: 1.1,
-            color: const Color(0xFFE5C07B).withOpacity(0.85),
+            color: const Color(0xFFE5C07B).withValues(alpha: 0.85),
           ),
         ),
       ],

@@ -44,74 +44,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
   int _resendCountdown = 60;
   bool _isResending = false;
 
-  // Instant Phone Check State
-  Timer? _phoneCheckDebounce;
-  bool _isCheckingPhone = false;
-  String? _phoneRegisteredError;
-  String? _lastCheckedPhone;
-
   @override
   void initState() {
     super.initState();
-    _phoneController.addListener(_onPhoneChanged);
   }
 
   @override
   void dispose() {
-    _phoneController.removeListener(_onPhoneChanged);
-    _phoneCheckDebounce?.cancel();
     _resendTimer?.cancel();
     _nameController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
     _otpController.dispose();
     super.dispose();
-  }
-
-  void _onPhoneChanged() {
-    final raw = _phoneController.text.trim();
-    if (raw.length == 10) {
-      if (raw == _lastCheckedPhone) return;
-      _phoneCheckDebounce?.cancel();
-      _phoneCheckDebounce = Timer(const Duration(milliseconds: 300), () {
-        _checkPhoneInstant(raw);
-      });
-    } else {
-      _phoneCheckDebounce?.cancel();
-      if (_phoneRegisteredError != null) {
-        setState(() {
-          _phoneRegisteredError = null;
-          _lastCheckedPhone = null;
-        });
-      }
-    }
-  }
-
-  Future<void> _checkPhoneInstant(String phone) async {
-    if (!mounted) return;
-    setState(() {
-      _isCheckingPhone = true;
-      _phoneRegisteredError = null;
-    });
-
-    final authRepo = context.read<AuthRepository>();
-    String normalizedPhone = phone;
-    if (!phone.startsWith('+') && phone.length == 10) {
-      normalizedPhone = '+91$phone';
-    }
-
-    final isReg = await authRepo.isPhoneRegistered(normalizedPhone);
-    if (!mounted) return;
-
-    setState(() {
-      _isCheckingPhone = false;
-      _lastCheckedPhone = phone;
-      if (isReg) {
-        _phoneRegisteredError = 'This phone number is already registered.';
-      } else {
-        _phoneRegisteredError = null;
-      }
-    });
   }
 
   void _startResendTimer() {
@@ -166,6 +111,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _handleVerifyRegistrationOtp() async {
+    if (_isLoading) return;
+    final challengeId = _challengeId;
+    if (challengeId == null || challengeId.isEmpty) {
+      setState(() => _errorMessage = 'Verification session expired. Please resend OTP.');
+      return;
+    }
     final otp = _otpController.text.trim();
     if (otp.length != 6) {
       setState(() => _errorMessage = 'Please enter the 6-digit OTP.');
@@ -178,7 +129,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     });
 
     final authRepo = context.read<AuthRepository>();
-    final error = await authRepo.verifyLoginOtp(_challengeId!, otp);
+    final error = await authRepo.verifyLoginOtp(challengeId, otp);
 
     if (!mounted) return;
 
@@ -225,14 +176,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
     if (phone.length != 10) {
       setState(() => _errorMessage = 'Please enter a valid 10-digit phone number.');
-      return;
-    }
-    if (_phoneRegisteredError != null) {
-      setState(() => _errorMessage = _phoneRegisteredError);
-      return;
-    }
-    if (_isCheckingPhone) {
-      setState(() => _errorMessage = 'Checking phone number...');
       return;
     }
     if (password.length < 8) {
@@ -615,18 +558,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           controller: _phoneController,
           labelText: l10n?.phoneNumberRequired ?? 'Phone Number *',
           prefixIcon: Icons.phone_outlined,
-          suffixIcon: _isCheckingPhone
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: Padding(
-                    padding: EdgeInsets.all(12),
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2563EB)),
-                  ),
-                )
-              : (_phoneRegisteredError != null
-                  ? const Icon(Icons.error_outline, color: Color(0xFFDC2626), size: 20)
-                  : null),
           keyboardType: TextInputType.phone,
           maxLength: 10,
           fillColor: Colors.white,
@@ -641,47 +572,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ],
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         ),
-        if (_phoneRegisteredError != null) ...[
-          const SizedBox(height: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFEF2F2),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFFCA5A5)),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.info_outline, size: 16, color: Color(0xFFDC2626)),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: RichText(
-                    text: TextSpan(
-                      style: const TextStyle(color: Color(0xFF991B1B), fontSize: 12.5, fontWeight: FontWeight.w500),
-                      children: [
-                        const TextSpan(text: 'This number is already registered! '),
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.middle,
-                          child: GestureDetector(
-                            onTap: () => context.go('/login'),
-                            child: const Text(
-                              'Sign In here',
-                              style: TextStyle(
-                                color: Color(0xFF2563EB),
-                                fontWeight: FontWeight.bold,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
         const SizedBox(height: 12),
         PremiumAuthTextField(
           controller: _passwordController,
@@ -714,8 +604,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
 
         const SizedBox(height: 18),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
               l10n?.alreadyHaveAccount ?? 'Already have an account?',

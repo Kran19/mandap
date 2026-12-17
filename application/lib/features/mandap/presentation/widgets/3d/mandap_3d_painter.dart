@@ -1025,11 +1025,12 @@ class Mandap3DPainter extends CustomPainter {
       if (renderedPositions.contains(key)) continue;
       renderedPositions.add(key);
 
+      final effectiveHandleNodeId = activeHandleNodeId ?? controller.activeHandleNodeId;
       final pTop = project(v64.Vector3(node.x, node.elevation, node.z));
       if (pTop != null) {
         final isSelected = node.id == selectedNodeId ||
             node.id == effectivePenStartNodeId ||
-            node.id == activeHandleNodeId ||
+            node.id == effectiveHandleNodeId ||
             (selectedEdge != null && (selectedEdge.startNodeId == node.id || selectedEdge.endNodeId == node.id));
 
         if (isSelected) {
@@ -1380,8 +1381,9 @@ class Mandap3DPainter extends CustomPainter {
         height: controller.mandapHeight,
       );
 
-      final displayLength = (isSelected && dragPreviewLengthFeet != null)
-          ? dragPreviewLengthFeet!
+      final effectiveDragPreview = dragPreviewLengthFeet ?? controller.dragPreviewLengthFeet;
+      final displayLength = (isSelected && effectiveDragPreview != null)
+          ? effectiveDragPreview
           : transform.length;
       if (displayLength < 1.0) continue;
 

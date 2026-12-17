@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
-import { fetchApi } from '@/lib/api/client';
-import { PaginatedResponse, CurrentAdminUser, AdminPaymentRow } from '@/types';
+import { fetchApi, getCurrentAdminUser } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { PaginatedResponse, AdminPaymentRow } from '@/types';
 import { hasPermission, AdminPermissions } from '@/lib/permissions/helpers';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { PaymentsClientTable } from './client-table';
@@ -28,7 +29,7 @@ export default async function PaymentsPage({
   let response: PaginatedResponse<AdminPaymentRow> | null = null;
 
   const [userRes, paymentsRes] = await Promise.allSettled([
-    fetchApi<CurrentAdminUser>('/api/v1/admin/me'),
+    getCurrentAdminUser(),
     fetchApi<PaginatedResponse<AdminPaymentRow>>(`/api/v1/admin/payments?${query.toString()}`),
   ]);
 
@@ -38,8 +39,10 @@ export default async function PaymentsPage({
   if (paymentsRes.status === 'fulfilled') {
     response = paymentsRes.value;
   } else {
-    const err = paymentsRes.reason as { message?: string } | undefined;
-    errorMsg = err?.message || 'Failed to load payments.';
+    errorMsg =
+      getErrorStatus(paymentsRes.reason) === 403
+        ? 'You do not have permission to view payments.'
+        : getErrorMessage(paymentsRes.reason, 'Failed to load payments.');
   }
 
   return (

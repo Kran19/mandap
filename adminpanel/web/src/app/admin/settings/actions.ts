@@ -2,6 +2,12 @@
 
 import { fetchApi } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/errors';
+import {
+  changeAdminPasswordSchema,
+  parseActionInput,
+  updateAdminProfileSchema,
+  updateGlobalAppSettingsSchema,
+} from '@/lib/validation/actions';
 import { revalidatePath } from 'next/cache';
 
 export interface UpdateProfileInput {
@@ -26,9 +32,10 @@ export interface UpdateAppSettingsInput {
 
 export async function updateAdminProfile(data: UpdateProfileInput) {
   try {
+    const validated = parseActionInput(updateAdminProfileSchema, data);
     const updated = await fetchApi('/api/v1/admin/me/profile', {
       method: 'PATCH',
-      body: JSON.stringify(data),
+      body: JSON.stringify(validated),
     });
 
     revalidatePath('/admin');
@@ -43,9 +50,10 @@ export async function updateAdminProfile(data: UpdateProfileInput) {
 
 export async function changeAdminPassword(data: ChangePasswordInput) {
   try {
+    const validated = parseActionInput(changeAdminPasswordSchema, data);
     const res = await fetchApi<{ message?: string }>('/api/v1/admin/me/change-password', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify(validated),
     });
 
     revalidatePath('/admin/settings');
@@ -59,9 +67,10 @@ export async function changeAdminPassword(data: ChangePasswordInput) {
 
 export async function updateGlobalAppSettings(data: UpdateAppSettingsInput) {
   try {
+    const validated = parseActionInput(updateGlobalAppSettingsSchema, data);
     const updated = await fetchApi('/api/v1/admin/settings', {
       method: 'PATCH',
-      body: JSON.stringify(data),
+      body: JSON.stringify(validated),
     });
 
     revalidatePath('/admin');

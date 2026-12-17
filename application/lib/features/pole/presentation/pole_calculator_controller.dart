@@ -41,6 +41,14 @@ class PoleCalculatorController extends ChangeNotifier {
   double _baseCameraZoom = 1.0;
   late v64.Vector3 _cameraCenterTarget;
 
+  final ValueNotifier<int> cameraTick = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    cameraTick.dispose();
+    super.dispose();
+  }
+
   double get length => _length;
   double get width => _width;
   double get poleSize => _poleSize;
@@ -102,7 +110,7 @@ class PoleCalculatorController extends ChangeNotifier {
     _cameraZoom = 1.0;
     _baseCameraZoom = 1.0;
     _cameraCenterTarget = v64.Vector3(_width / 2.0, 0.0, _length / 2.0);
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void onScaleStart() {
@@ -124,7 +132,7 @@ class PoleCalculatorController extends ChangeNotifier {
       _cameraElevation += delta.dy * 0.01;
       _cameraElevation = _cameraElevation.clamp(0.01, math.pi / 2 - 0.01);
     }
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void panCamera(double deltaX, double deltaY) {
@@ -142,7 +150,7 @@ class PoleCalculatorController extends ChangeNotifier {
     final displacement = (right * (-deltaX * scale)) + (up * (deltaY * scale));
 
     _cameraCenterTarget += displacement;
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void calculate() {

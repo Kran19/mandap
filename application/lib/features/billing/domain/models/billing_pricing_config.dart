@@ -127,7 +127,28 @@ class BillingPricingConfig {
     if (plans is List) {
       return BillingPricingConfig.fromPlansList(plans, base: base);
     }
-    return base;
+
+    // Also support flat serialized cache written by toJson()
+    final monthly = _parseInt(json['monthlyPrice']);
+    final yearly = _parseInt(json['yearlyPrice']);
+    final mCompare = _parseInt(json['monthlyCompareAtPrice']);
+    final yCompare = _parseInt(json['yearlyCompareAtPrice']);
+    return BillingPricingConfig(
+      planId: json['planId']?.toString() ?? base.planId,
+      planSlug: json['planSlug']?.toString() ?? base.planSlug,
+      planName: json['planName']?.toString() ?? base.planName,
+      monthlyPrice: (monthly != null && monthly > 0) ? monthly : base.monthlyPrice,
+      monthlyCompareAtPrice: (mCompare != null && mCompare > 0) ? mCompare : base.monthlyCompareAtPrice,
+      yearlyPrice: (yearly != null && yearly > 0) ? yearly : base.yearlyPrice,
+      yearlyCompareAtPrice: (yCompare != null && yCompare > 0) ? yCompare : base.yearlyCompareAtPrice,
+      yearlyBadgeText: (json['yearlyBadgeText']?.toString().trim().isNotEmpty ?? false)
+          ? json['yearlyBadgeText'].toString().trim()
+          : base.yearlyBadgeText,
+      defaultFreeTrialDays: base.defaultFreeTrialDays,
+      supportEmail: base.supportEmail,
+      trialBannerEnabled: base.trialBannerEnabled,
+      trialBannerTitle: base.trialBannerTitle,
+    );
   }
 
   Map<String, dynamic> toJson() => {

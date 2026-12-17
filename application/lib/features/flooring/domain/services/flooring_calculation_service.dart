@@ -4,6 +4,8 @@ import '../models/flooring_calculation_result.dart';
 import '../models/flooring_carpet.dart';
 
 class FlooringCalculationService {
+  static const int maxGridCells = 25000;
+
   const FlooringCalculationService();
 
   FlooringCalculationResult calculate(FlooringCalculationInput input) {
@@ -28,6 +30,9 @@ class FlooringCalculationService {
     final int carpetsAlongLength = (pl / orientedCarpetLength).ceil();
     final int carpetsAlongWidth  = (pw / orientedCarpetWidth).ceil();
     final int totalCarpets       = carpetsAlongLength * carpetsAlongWidth;
+    if (totalCarpets > maxGridCells) {
+      throw ArgumentError('Requested flooring grid exceeds maximum supported carpet count ($maxGridCells).');
+    }
 
     final double coveredLength = carpetsAlongLength * orientedCarpetLength;
     final double coveredWidth  = carpetsAlongWidth  * orientedCarpetWidth;

@@ -174,29 +174,63 @@ export class WebhooksService {
         const subscriptionEntity = payload.payload?.subscription?.entity;
         if (!subscriptionEntity) throw new BadRequestException('Malformed subscription.authenticated payload');
 
-        // This establishes the trial when mandate is authorized
+        const startAtUnix =
+          typeof subscriptionEntity.start_at === 'number' ? subscriptionEntity.start_at : undefined;
+        // This establishes the trial when mandate is authorized, bounded by Razorpay start_at
         await this.prisma.$transaction(async (tx) => {
-          await this.subscriptionsService.establishTrial(tx, subscriptionEntity.id);
+          await this.subscriptionsService.establishTrial(
+            tx,
+            subscriptionEntity.id,
+            undefined,
+            startAtUnix,
+          );
         });
         break;
       }
 
       case 'subscription.activated': {
         const subscriptionEntity = payload.payload?.subscription?.entity;
-        if (!subscriptionEntity) throw new BadRequestException('Malformed subscription.activated payload');
+        if (!subscriptionEntity?.id) throw new BadRequestException('Malformed subscription.activated payload');
+        await this.prisma.$transaction(async (tx) => {
+          await this.subscriptionsService.handleProviderActivatedOrCharged(
+            tx,
+            subscriptionEntity.id,
+            'ACTIVATED',
+            typeof subscriptionEntity.current_end === 'number' ? subscriptionEntity.current_end : undefined,
+          );
+        });
         this.logger.log(`Subscription ${subscriptionEntity.id} activated`);
+        break;
+      }
+
+      case 'subscription.charged': {
+        const subscriptionEntity = payload.payload?.subscription?.entity;
+        if (!subscriptionEntity?.id) throw new BadRequestException('Malformed subscription.charged payload');
+        await this.prisma.$transaction(async (tx) => {
+          await this.subscriptionsService.handleProviderActivatedOrCharged(
+            tx,
+            subscriptionEntity.id,
+            'RENEWED',
+            typeof subscriptionEntity.current_end === 'number' ? subscriptionEntity.current_end : undefined,
+          );
+        });
+        this.logger.log(`Subscription ${subscriptionEntity.id} charged/renewed`);
         break;
       }
 
       case 'subscription.halted': {
         const subscriptionEntity = payload.payload?.subscription?.entity;
         if (!subscriptionEntity?.id) throw new BadRequestException('Malformed subscription.halted payload');
-        await this.prisma.subscription.updateMany({
-          where: {
-            providerSubscriptionId: subscriptionEntity.id,
-            status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING] },
-          },
-          data: { status: SubscriptionStatus.PAST_DUE },
+        await this.prisma.$transaction(async (tx) => {
+          const sub = await tx.subscription.findUnique({
+            where: { providerSubscriptionId: subscriptionEntity.id },
+          });
+          if (
+            sub &&
+            (sub.status === SubscriptionStatus.ACTIVE || sub.status === SubscriptionStatus.TRIALING)
+          ) {
+            await this.subscriptionsService.markPastDue(tx, sub.id);
+          }
         });
         break;
       }
@@ -204,13 +238,36 @@ export class WebhooksService {
       case 'subscription.cancelled': {
         const subscriptionEntity = payload.payload?.subscription?.entity;
         if (!subscriptionEntity?.id) throw new BadRequestException('Malformed subscription.cancelled payload');
-        await this.prisma.subscription.updateMany({
-          where: {
-            providerSubscriptionId: subscriptionEntity.id,
-            status: { notIn: [SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED] },
-          },
-          data: { status: SubscriptionStatus.CANCELLED, cancelledAt: new Date() },
+        await this.prisma.$transaction(async (tx) => {
+          const sub = await tx.subscription.findUnique({
+            where: { providerSubscriptionId: subscriptionEntity.id },
+          });
+          if (sub) {
+            await this.subscriptionsService.cancel(tx, sub.id);
+          }
         });
+        break;
+      }
+
+      case 'refund.processed':
+      case 'payment.refunded': {
+        const refundEntity = payload.payload?.refund?.entity;
+        const paymentEntity = payload.payload?.payment?.entity;
+        const providerPaymentId = refundEntity?.payment_id || paymentEntity?.id;
+        const providerRefundId = refundEntity?.id || `${providerPaymentId}_full_refund`;
+        const amountPaise =
+          typeof refundEntity?.amount === 'number'
+            ? refundEntity.amount
+            : typeof paymentEntity?.amount_refunded === 'number'
+            ? paymentEntity.amount_refunded
+            : undefined;
+        if (providerPaymentId) {
+          await this.paymentsService.handleProviderRefund(
+            providerPaymentId,
+            providerRefundId,
+            amountPaise,
+          );
+        }
         break;
       }
 

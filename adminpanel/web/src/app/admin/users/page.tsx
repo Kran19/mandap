@@ -33,6 +33,30 @@ export default async function UsersPage({
     if (trialFilter && trialFilter !== 'ALL') query.set('trialFilter', trialFilter);
 
     response = await fetchApi<PaginatedResponse<User>>(`/api/v1/admin/users?${query.toString()}`);
+    if (response?.data) {
+      response = {
+        ...response,
+        data: response.data.map((u) => ({
+          id: u.id,
+          email: u.email,
+          firstName: u.firstName,
+          lastName: u.lastName,
+          phone: u.phone,
+          gender: u.gender ?? null,
+          aadhaarNumber: u.aadhaarNumber ? 'VERIFIED' : null,
+          aadhaarFrontUrl: null,
+          aadhaarBackUrl: null,
+          emailVerifiedAt: u.emailVerifiedAt ?? null,
+          mobileVerifiedAt: u.mobileVerifiedAt ?? null,
+          identityVerifiedAt: u.identityVerifiedAt ?? null,
+          status: u.status,
+          createdAt: u.createdAt,
+          updatedAt: u.updatedAt ?? null,
+          lastLoginAt: u.lastLoginAt ?? null,
+          subscription: u.subscription,
+        })),
+      };
+    }
   } catch (error: unknown) {
     if (getErrorStatus(error) === 403) {
       errorMsg = 'You do not have permission to view users.';

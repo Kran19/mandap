@@ -4,6 +4,8 @@ import '../models/pole_grid.dart';
 import '../models/pole_layout_point.dart';
 
 class PoleCalculationService {
+  static const int maxGridCells = 25000;
+
   const PoleCalculationService();
 
   PoleCalculationResult calculate(PoleCalculationInput input) {
@@ -19,6 +21,9 @@ class PoleCalculationService {
     final int nWidth = (w / poleSize).ceil();
 
     final int verticalPoles = (nLength + 1) * (nWidth + 1);
+    if (verticalPoles > maxGridCells) {
+      throw ArgumentError('Requested grid exceeds maximum supported node count ($maxGridCells).');
+    }
     final int horizontalPipes = 2 * nLength * nWidth + nLength + nWidth;
     final int ceilingSections = nLength * nWidth;
 

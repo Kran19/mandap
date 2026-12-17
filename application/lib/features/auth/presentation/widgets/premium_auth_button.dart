@@ -82,7 +82,7 @@ class _PremiumAuthButtonState extends State<PremiumAuthButton> {
               : Text(
                   widget.text,
                   style: TextStyle(
-                    color: isDisabled ? Colors.white.withOpacity(0.5) : Colors.white,
+                    color: isDisabled ? Colors.white.withValues(alpha: 0.5) : Colors.white,
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.5,

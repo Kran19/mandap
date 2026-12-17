@@ -55,7 +55,7 @@ class TrussBoundary2dPainter extends CustomPainter {
     canvas.drawRect(
       plotRect,
       Paint()
-        ..color = const Color(0xFF00E5FF).withOpacity(0.35)
+        ..color = const Color(0xFF00E5FF).withValues(alpha: 0.35)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4.5
         ..strokeCap = StrokeCap.round
@@ -93,7 +93,7 @@ class TrussBoundary2dPainter extends CustomPainter {
 
   void _drawEngineeringGrid(Canvas canvas, Size size, double scale, double offX, double offZ) {
     final gridPaint = Paint()
-      ..color = const Color(0xFF1E293B).withOpacity(0.4)
+      ..color = const Color(0xFF1E293B).withValues(alpha: 0.4)
       ..strokeWidth = 0.5;
 
     // 10ft major grid intervals
@@ -215,7 +215,7 @@ class TrussBoundary2dPainter extends CustomPainter {
       ..strokeWidth = 2.0;
 
     final fillPaint = Paint()
-      ..color = const Color(0xFF1E293B).withOpacity(0.8)
+      ..color = const Color(0xFF1E293B).withValues(alpha: 0.8)
       ..style = PaintingStyle.fill;
 
     final path = Path()
@@ -231,7 +231,7 @@ class TrussBoundary2dPainter extends CustomPainter {
 
     // Lattice X-bracing interior
     final latticePaint = Paint()
-      ..color = const Color(0xFF94A3B8).withOpacity(0.7)
+      ..color = const Color(0xFF94A3B8).withValues(alpha: 0.7)
       ..strokeWidth = 1.0;
 
     final step = width * 1.5;
@@ -257,7 +257,7 @@ class TrussBoundary2dPainter extends CustomPainter {
 
     // Ambient glow
     final glowPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withOpacity(0.2)
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.2)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, 14.0, glowPaint);
 
@@ -283,7 +283,7 @@ class TrussBoundary2dPainter extends CustomPainter {
       if (isSupportPole) {
         // 🔴 Red Circle = Physical Support Pole (as per truss logic & corners)
         final haloPaint = Paint()
-          ..color = const Color(0xFFEF4444).withOpacity(0.3)
+          ..color = const Color(0xFFEF4444).withValues(alpha: 0.3)
           ..style = PaintingStyle.fill;
         canvas.drawCircle(pt, 8.0, haloPaint);
 
@@ -474,7 +474,7 @@ class TrussBoundary2dPainter extends CustomPainter {
     final center = Offset(size.width - 34.0, 34.0);
 
     final bgPaint = Paint()
-      ..color = const Color(0xFF1E293B).withOpacity(0.85)
+      ..color = const Color(0xFF1E293B).withValues(alpha: 0.85)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(center, radius, bgPaint);
 

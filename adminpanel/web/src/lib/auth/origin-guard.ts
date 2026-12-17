@@ -15,11 +15,13 @@ export function assertSameOrigin(request: Request): boolean {
     const useForwardedHost = process.env.TRUST_X_FORWARDED_HOST === 'true';
     const rawHost = useForwardedHost
       ? request.headers.get('x-forwarded-host') || request.headers.get('host')
-      : request.headers.get('host') || request.headers.get('x-forwarded-host');
+      : request.headers.get('host');
     const host = rawHost ? rawHost.split(',')[0].trim().toLowerCase() : '';
     if (!host) return null;
 
-    const rawProto = request.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase();
+    const rawProto = useForwardedHost
+      ? request.headers.get('x-forwarded-proto')?.split(',')[0].trim().toLowerCase()
+      : undefined;
     let proto = rawProto === 'http' || rawProto === 'https' ? rawProto : '';
     if (!proto) {
       try {
@@ -29,7 +31,11 @@ export function assertSameOrigin(request: Request): boolean {
       }
     }
 
-    return `${proto}://${host}`;
+    try {
+      return new URL(`${proto}://${host}`).origin.toLowerCase();
+    } catch {
+      return null;
+    }
   };
 
   const expectedOrigin = resolveExpectedOrigin();

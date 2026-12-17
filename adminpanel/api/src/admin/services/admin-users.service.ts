@@ -4,11 +4,14 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../prisma.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
+import { AdminPermissions } from '../constants/admin-permissions.js';
+import { AuthService } from '../../auth/auth.service.js';
 import {
   AdminUserQueryDto,
   AdminCreateUserDto,
@@ -33,6 +36,7 @@ export class AdminUsersService {
     private readonly auditService: AdminAuditService,
     private readonly subscriptionsService: SubscriptionsService,
     private readonly appSettingsService: AppSettingsService,
+    @Optional() private readonly authService?: AuthService,
   ) {}
 
   private pickPrimaryMembership(organizations: any[]) {
@@ -338,6 +342,27 @@ export class AdminUsersService {
   }
 
   async createUser(actorId: string, dto: AdminCreateUserDto) {
+    if (dto.trialDays !== undefined || dto.subscriptionStatus !== undefined) {
+      const actorMembership = await this.prisma.adminMembership.findUnique({
+        where: { userId: actorId },
+        include: { role: { include: { permissions: true } } },
+      });
+      const isSuperAdmin =
+        actorMembership?.isActive &&
+        actorMembership.role?.isActive &&
+        actorMembership.role.name === AdminRole.SUPER_ADMIN;
+      const hasSubWrite =
+        actorMembership?.isActive &&
+        actorMembership.role?.isActive &&
+        actorMembership.role.permissions.some((p) => p.action === AdminPermissions.SUBSCRIPTIONS_WRITE);
+
+      if (!isSuperAdmin && !hasSubWrite) {
+        throw new ForbiddenException(
+          'SUBSCRIPTIONS_WRITE permission is required to provision trials or subscriptions.',
+        );
+      }
+    }
+
     const normalizedPhone = normalizePhone(dto.phone);
     const normalizedEmail = dto.email?.trim() ? dto.email.trim().toLowerCase() : null;
 
@@ -762,6 +787,10 @@ export class AdminUsersService {
         tx,
       );
     });
+
+    if ((dto.status && dto.status !== UserStatus.ACTIVE) || data.passwordHash) {
+      await this.authService?.revokeAllUserAccessTokens(id);
+    }
 
     return this.findOne(id);
   }

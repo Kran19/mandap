@@ -35,12 +35,13 @@ export class EntitlementService {
     const now = new Date();
 
     if (subscription.status === SubscriptionStatus.PAST_DUE) {
-      if (subscription.gracePeriodEndsAt && subscription.gracePeriodEndsAt < now) {
+      if (!subscription.gracePeriodEndsAt || subscription.gracePeriodEndsAt < now) {
         await this.prisma.$transaction(async (tx) => {
           await this.subscriptionsService.expire(tx, subscription.id);
         });
-        return null;
       }
+      // Match getApplicationAccess(): PAST_DUE subscriptions do not grant active feature/limit access
+      return null;
     }
 
     if (
@@ -96,7 +97,7 @@ export class EntitlementService {
 
     if (latestSub) {
       if (latestSub.status === SubscriptionStatus.PAST_DUE) {
-        if (latestSub.gracePeriodEndsAt && latestSub.gracePeriodEndsAt < now) {
+        if (!latestSub.gracePeriodEndsAt || latestSub.gracePeriodEndsAt < now) {
           await this.prisma.$transaction(async (tx) => {
             await this.subscriptionsService.expire(tx, latestSub.id);
           });

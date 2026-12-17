@@ -1,6 +1,8 @@
 export const ADMIN_IDLE_TIMEOUT_SECONDS = 2 * 60 * 60; // 2 hours
 export const ADMIN_IDLE_TIMEOUT_MS = ADMIN_IDLE_TIMEOUT_SECONDS * 1000;
 export const ADMIN_LAST_ACTIVE_COOKIE = 'adminLastActive';
+const MAX_CLOCK_SKEW_MS = 60_000;
+const CLEAR_SESSION_TOKEN_TTL_MS = 60_000;
 
 export interface DecodedJwtPayload {
   sub?: string;
@@ -11,6 +13,135 @@ export interface DecodedJwtPayload {
 export interface RefreshedTokenPair {
   accessToken: string;
   refreshToken: string;
+}
+
+const textEncoder = new TextEncoder();
+let cachedHmacSecret: string | null = null;
+let cachedHmacKey: Promise<CryptoKey> | null = null;
+
+function getSessionSecret(): string {
+  const secret = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (secret && secret.length >= 16) {
+    return secret;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('ADMIN_SESSION_SECRET must be configured (>= 16 chars) in production.');
+  }
+  return (
+    secret ||
+    process.env.JWT_ACCESS_SECRET ||
+    process.env.JWT_SECRET ||
+    'dev-admin-session-fallback-key'
+  );
+}
+
+async function getHmacKey(): Promise<CryptoKey> {
+  const secret = getSessionSecret();
+  if (!cachedHmacKey || cachedHmacSecret !== secret) {
+    cachedHmacSecret = secret;
+    cachedHmacKey = globalThis.crypto.subtle.importKey(
+      'raw',
+      textEncoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign'],
+    );
+  }
+  return cachedHmacKey;
+}
+
+async function computeHmacHex(message: string): Promise<string> {
+  const key = await getHmacKey();
+  const sigBuffer = await globalThis.crypto.subtle.sign(
+    'HMAC',
+    key,
+    textEncoder.encode(message),
+  );
+  const bytes = new Uint8Array(sigBuffer);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+function timingSafeHexEqual(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function signAdminLastActive(
+  timestampMs: number,
+  subject: string,
+): Promise<string> {
+  const rounded = Math.trunc(timestampMs);
+  const sig = await computeHmacHex(`lastActive:${subject}:${rounded}`);
+  return `${rounded}.${sig}`;
+}
+
+export async function verifyAdminLastActive(
+  raw: string | undefined,
+  subject: string | undefined,
+): Promise<number | null> {
+  if (!raw || !subject) return null;
+  const dotIdx = raw.indexOf('.');
+  if (dotIdx <= 0) return null;
+
+  const tsPart = raw.slice(0, dotIdx);
+  const sigPart = raw.slice(dotIdx + 1);
+  if (!/^\d+$/.test(tsPart) || !/^[0-9a-f]{64}$/i.test(sigPart)) {
+    return null;
+  }
+
+  const ts = Number(tsPart);
+  if (!Number.isFinite(ts) || ts <= 0 || ts > Date.now() + MAX_CLOCK_SKEW_MS) {
+    return null;
+  }
+
+  const expectedSig = await computeHmacHex(`lastActive:${subject}:${ts}`);
+  if (!timingSafeHexEqual(sigPart.toLowerCase(), expectedSig)) {
+    return null;
+  }
+  return ts;
+}
+
+export async function signClearSessionToken(
+  subject?: string,
+  ttlMs: number = CLEAR_SESSION_TOKEN_TTL_MS,
+): Promise<string> {
+  const boundSubject = subject?.trim() || 'anon';
+  const expiresAt = Math.trunc(Date.now() + ttlMs);
+  const nonce = globalThis.crypto.randomUUID();
+  const payload = `${expiresAt}.${nonce}`;
+  const sig = await computeHmacHex(`clearSession:${boundSubject}:${payload}`);
+  return `${payload}.${sig}`;
+}
+
+export async function verifyClearSessionToken(
+  token: string | null,
+  expectedSubject?: string,
+): Promise<boolean> {
+  if (!token) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+
+  const [expPart, nonce, sig] = parts;
+  if (!/^\d+$/.test(expPart) || !nonce || !/^[0-9a-f]{64}$/i.test(sig)) {
+    return false;
+  }
+
+  const exp = Number(expPart);
+  if (!Number.isFinite(exp) || exp < Date.now()) {
+    return false;
+  }
+
+  const boundSubject = expectedSubject?.trim() || 'anon';
+  const expectedSig = await computeHmacHex(`clearSession:${boundSubject}:${expPart}.${nonce}`);
+  return timingSafeHexEqual(sig.toLowerCase(), expectedSig);
 }
 
 export function decodeJwtPayload(token: string | undefined): DecodedJwtPayload | null {
@@ -30,6 +161,18 @@ export function decodeJwtPayload(token: string | undefined): DecodedJwtPayload |
   }
 }
 
+export function hasConsistentJwtSubjects(
+  accessToken: string | undefined,
+  refreshToken: string | undefined,
+): boolean {
+  const accessSub = decodeJwtPayload(accessToken)?.sub;
+  const refreshSub = decodeJwtPayload(refreshToken)?.sub;
+  if (accessSub && refreshSub && accessSub !== refreshSub) {
+    return false;
+  }
+  return true;
+}
+
 export function isCookieSecure(forwardedProto?: string | null): boolean {
   if (process.env.HTTPS_ENABLED === 'true') return true;
   if (process.env.HTTPS_ENABLED === 'false') return false;
@@ -47,21 +190,18 @@ export function isJwtExpiredOrExpiring(
   return payload.exp * 1000 - bufferMs <= Date.now();
 }
 
-export function isAdminIdleExpired(
+export async function isAdminIdleExpired(
   rawLastActive: string | undefined,
   fallbackToken?: string,
-): boolean {
-  if (rawLastActive) {
-    const lastActiveMs = Number(rawLastActive);
-    if (!Number.isFinite(lastActiveMs)) return true;
-    return Date.now() - lastActiveMs > ADMIN_IDLE_TIMEOUT_MS;
-  }
-
+): Promise<boolean> {
   const payload = decodeJwtPayload(fallbackToken);
-  if (payload && typeof payload.iat === 'number' && Number.isFinite(payload.iat)) {
-    return Date.now() - payload.iat * 1000 > ADMIN_IDLE_TIMEOUT_MS;
+  if (!payload?.sub) return true;
+
+  const verifiedMs = await verifyAdminLastActive(rawLastActive, payload.sub);
+  if (verifiedMs === null) {
+    return true;
   }
-  return true;
+  return Date.now() - verifiedMs > ADMIN_IDLE_TIMEOUT_MS;
 }
 
 export function hasValidUnexpiredJwtStructure(token: string | undefined): boolean {
@@ -70,7 +210,10 @@ export function hasValidUnexpiredJwtStructure(token: string | undefined): boolea
 
 // Deduplicate concurrent refresh calls and briefly retain rotated pairs so parallel
 // Next.js Server Components / prefetches sharing a refreshToken don't trigger reuse revocation.
-const inflightRefreshes = new Map<string, Promise<RefreshedTokenPair | null>>();
+const inflightRefreshes = new Map<
+  string,
+  Promise<{ tokens: RefreshedTokenPair | null; authRejected: boolean }>
+>();
 const recentRefreshResults = new Map<string, { tokens: RefreshedTokenPair; cachedAt: number }>();
 const RECENT_REFRESH_CACHE_MS = 15_000;
 
@@ -97,6 +240,7 @@ export function getCachedRefreshedTokens(oldRefreshToken: string): RefreshedToke
 export async function refreshSessionTokens(
   refreshToken: string,
   apiUrl: string,
+  forwardHeaders?: Record<string, string>,
 ): Promise<{ tokens: RefreshedTokenPair | null; authRejected: boolean }> {
   if (!refreshToken) {
     return { tokens: null, authRejected: true };
@@ -109,32 +253,35 @@ export async function refreshSessionTokens(
 
   const inflight = inflightRefreshes.get(refreshToken);
   if (inflight) {
-    const tokens = await inflight;
-    return { tokens, authRejected: tokens === null };
+    return inflight;
   }
 
-  let authRejected = false;
-  const job = (async (): Promise<RefreshedTokenPair | null> => {
+  const job = (async (): Promise<{
+    tokens: RefreshedTokenPair | null;
+    authRejected: boolean;
+  }> => {
     try {
       const res = await fetch(`${apiUrl}/api/v1/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(forwardHeaders ?? {}),
+        },
         body: JSON.stringify({ refreshToken }),
         cache: 'no-store',
         signal: AbortSignal.timeout(8_000),
       });
 
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          authRejected = true;
-        }
-        return null;
+        return {
+          tokens: null,
+          authRejected: res.status === 401 || res.status === 403,
+        };
       }
 
       const data = (await res.json()) as Partial<RefreshedTokenPair>;
       if (!data.accessToken || !data.refreshToken) {
-        authRejected = true;
-        return null;
+        return { tokens: null, authRejected: true };
       }
 
       const tokens: RefreshedTokenPair = {
@@ -155,17 +302,16 @@ export async function refreshSessionTokens(
           recentRefreshResults.delete(oldestKey);
         }
       }
-      return tokens;
+      return { tokens, authRejected: false };
     } catch {
-      return null;
+      return { tokens: null, authRejected: false };
     } finally {
       inflightRefreshes.delete(refreshToken);
     }
   })();
 
   inflightRefreshes.set(refreshToken, job);
-  const tokens = await job;
-  return { tokens, authRejected };
+  return job;
 }
 
 export function buildUpdatedCookieHeader(

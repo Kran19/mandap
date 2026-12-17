@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Param, UseGuards, Request, BadRequestException, ConflictException, Inject, Logger } from '@nestjs/common';
+import { Controller, Post, Body, Param, UseGuards, Request, BadRequestException, ConflictException, Inject, Logger, Optional } from '@nestjs/common';
 import { IsNotEmpty, IsString } from 'class-validator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { OrgRoleGuard, RequireOrgRole } from '../../auth/guards/org-role.guard.js';
@@ -12,6 +12,9 @@ import { SubscriptionsService } from '../services/subscriptions.service.js';
 import { AppSettingsService } from '../services/app-settings.service.js';
 import { Throttle } from '@nestjs/throttler';
 import { decryptAadhaar } from '../../utils/aadhaar-crypto.util.js';
+import { resolveSubscriptionSummary } from '../utils/ist-trial.util.js';
+import { REDIS_CLIENT } from '../../redis/redis.module.js';
+import type { Redis } from 'ioredis';
 
 export class SetupTrialDto {
   @IsString()
@@ -38,6 +41,7 @@ export class TrialController {
     private readonly subscriptionsService: SubscriptionsService,
     private readonly appSettingsService: AppSettingsService,
     @Inject('PAYMENT_PROVIDER') private readonly paymentProvider: PaymentProvider,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
 
   @Post(':organizationId/setup')
@@ -49,6 +53,22 @@ export class TrialController {
     @Param('organizationId') organizationId: string,
     @Body() dto: SetupTrialDto,
   ) {
+    const lockKey = `trial_setup_lock:${organizationId}`;
+    const lockToken = crypto.randomUUID();
+    let lockAcquired = false;
+
+    if (this.redis) {
+      try {
+        const res = await this.redis.set(lockKey, lockToken, 'PX', 15000, 'NX');
+        if (res !== 'OK') {
+          throw new ConflictException('A trial setup is already in progress for this organization.');
+        }
+        lockAcquired = true;
+      } catch (err) {
+        if (err instanceof ConflictException) throw err;
+      }
+    }
+
     try {
       const { planId, identityReference, idempotencyKey } = dto;
       const userId = req.user.id;
@@ -96,7 +116,51 @@ export class TrialController {
       const effectiveIdentityRef = serverIdentity || identityReference;
       const identityReferenceHash = effectiveIdentityRef ? this.trialEligibility.hashIdentity(effectiveIdentityRef) : null;
 
-      // 3. Enforce Trial Eligibility (Anti-Abuse)
+      // 3. Enforce Trial Eligibility & prevent claiming a second trial after complimentary window ends
+      const existingOwnerOrOrgSub = await this.prisma.subscription.findFirst({
+        where: {
+          OR: [
+            { organizationId },
+            {
+              organization: {
+                members: {
+                  some: {
+                    userId,
+                    role: MembershipRole.OWNER,
+                  },
+                },
+              },
+            },
+          ],
+        },
+        select: { id: true },
+      });
+
+      if (existingOwnerOrOrgSub) {
+        throw new ConflictException('A subscription or free trial has already been used for this account.');
+      }
+
+      const organization = await this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { createdAt: true },
+      });
+      const defaultTrialDays = await this.appSettingsService.getDefaultFreeTrialDays();
+      const effectiveCreatedAt =
+        organization?.createdAt && organization.createdAt.getTime() < user.createdAt.getTime()
+          ? organization.createdAt
+          : user.createdAt;
+      const complimentarySummary = resolveSubscriptionSummary({
+        userCreatedAt: effectiveCreatedAt,
+        organizationId,
+        organizationName: null,
+        defaultFreeTrialDays: defaultTrialDays,
+        subscription: null,
+      });
+
+      if (!complimentarySummary.applicationAccess) {
+        throw new ConflictException('Your complimentary free trial has already ended. Please subscribe to a paid plan.');
+      }
+
       const eligibility = await this.trialEligibility.checkEligibility(
         emailNormalizedHash,
         mobileNormalizedHash,
@@ -144,10 +208,13 @@ export class TrialController {
       },
     });
 
-    // 6. Create Pending TrialSetup using configured trial duration
-    const defaultTrialDays = await this.appSettingsService.getDefaultFreeTrialDays();
-    const effectiveTrialDays =
+    // 6. Create Pending TrialSetup bounded by remaining complimentary trial window
+    const requestedTrialDays =
       plan.trialDays && plan.trialDays > 0 ? plan.trialDays : defaultTrialDays;
+    const effectiveTrialDays = Math.min(
+      requestedTrialDays,
+      Math.max(1, complimentarySummary.remainingDays),
+    );
 
     const expiresAt = new Date();
     expiresAt.setHours(expiresAt.getHours() + 1); // 1 hour for checkout
@@ -241,6 +308,17 @@ export class TrialController {
     } catch (error) {
       this.logger.error('SETUP TRIAL ERROR', error instanceof Error ? error.stack : String(error));
       throw error;
+    } finally {
+      if (lockAcquired && this.redis) {
+        await this.redis
+          .eval(
+            `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`,
+            1,
+            lockKey,
+            lockToken,
+          )
+          .catch(() => {});
+      }
     }
   }
 }

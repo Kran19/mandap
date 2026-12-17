@@ -30,7 +30,7 @@ export class AdminUsersController {
   }
 
   @Post('bulk-extend-trial')
-  @RequireAdminPermission(AdminPermissions.USERS_WRITE)
+  @RequireAdminPermission(AdminPermissions.SUBSCRIPTIONS_WRITE)
   async bulkExtendTrial(@CurrentUser() actor: any, @Body() dto: AdminBulkExtendTrialDto) {
     return this.usersService.bulkExtendTrial(actor.id, dto);
   }
@@ -42,7 +42,7 @@ export class AdminUsersController {
   }
 
   @Post(':id/extend-trial')
-  @RequireAdminPermission(AdminPermissions.USERS_WRITE)
+  @RequireAdminPermission(AdminPermissions.SUBSCRIPTIONS_WRITE)
   async extendTrial(
     @CurrentUser() actor: any,
     @Param('id') id: string,
@@ -52,7 +52,7 @@ export class AdminUsersController {
   }
 
   @Post(':id/reset-trial-claim')
-  @RequireAdminPermission(AdminPermissions.USERS_WRITE)
+  @RequireAdminPermission(AdminPermissions.SUBSCRIPTIONS_WRITE)
   async resetTrialClaim(
     @CurrentUser() actor: any,
     @Param('id') id: string,

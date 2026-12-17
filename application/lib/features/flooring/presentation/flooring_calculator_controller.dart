@@ -45,6 +45,14 @@ class FlooringCalculatorController extends ChangeNotifier {
   double _baseCameraZoom = 1.0;
   late v64.Vector3 _cameraCenterTarget;
 
+  final ValueNotifier<int> cameraTick = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    cameraTick.dispose();
+    super.dispose();
+  }
+
   double get plotLength => _plotLength;
   double get plotWidth => _plotWidth;
   double get carpetLength => _carpetLength;
@@ -163,13 +171,13 @@ class FlooringCalculatorController extends ChangeNotifier {
     if (_result != null) {
       _cameraCenterTarget = v64.Vector3(_result!.coveredLength / 2.0, 0.1, _result!.coveredWidth / 2.0);
     }
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void orbitCamera(double deltaX, double deltaY) {
     _cameraAzimuth -= deltaX * 0.008;
     _cameraElevation = (_cameraElevation + deltaY * 0.008).clamp(0.05, math.pi / 2 - 0.05);
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void panCamera(double deltaX, double deltaY) {
@@ -181,12 +189,12 @@ class FlooringCalculatorController extends ChangeNotifier {
     const panSensitivity = 0.08;
     final moveVector = (right * (-deltaX * panSensitivity)) + (up * (deltaY * panSensitivity));
     _cameraCenterTarget += moveVector;
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void zoomCamera(double zoomDelta) {
     _cameraZoom = (_cameraZoom * zoomDelta).clamp(0.3, 3.5);
-    notifyListeners();
+    cameraTick.value++;
   }
 
   void onScaleStart() {
@@ -203,7 +211,7 @@ class FlooringCalculatorController extends ChangeNotifier {
     } else if (delta != Offset.zero) {
       orbitCamera(delta.dx, delta.dy);
     } else if (scale != 1.0) {
-      notifyListeners();
+      cameraTick.value++;
     }
   }
 

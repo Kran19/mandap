@@ -1,11 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-
-import '../theme/app_theme.dart';
-import '../../l10n/app_localizations.dart';
 
 import '../../features/auth/application/bootstrap_coordinator.dart';
 import '../../features/auth/domain/models/auth_state.dart';
@@ -87,60 +83,58 @@ class AppRouter {
 
         final isPublicRoute = path == '/login' || path == '/register' || path == '/forgot-password';
 
-        // 2. Authentication Guard
-        if (current.authState == AppAuthState.unauthenticated || current.authState == AppAuthState.authBlocked) {
+        // 2. Authentication Guard (fail closed for any non-authenticated state, including refreshing)
+        if (current.authState != AppAuthState.authenticated) {
           if (!isPublicRoute) {
              return '/login';
           }
-          return null; // Already on login/register
+          return null; // Already on login/register/forgot-password
         }
 
         // 3. Authenticated Users on Root or Public routes
-        if ((isPublicRoute || path == '/') && current.authState == AppAuthState.authenticated) {
+        if (isPublicRoute || path == '/') {
            return '/onboarding-redirect'; // We'll route them to their actual state
         }
 
         // 4. Default-Deny Verification / Onboarding / Entitlement Guard
-        if (current.authState == AppAuthState.authenticated) {
-          final expectedPath = switch (current.destination) {
-            AppDestination.verifyEmail => '/verify-email',
-            AppDestination.verifyMobile => '/verify-mobile',
-            AppDestination.verifyIdentity => '/verify-identity',
-            AppDestination.authorizeBilling => '/billing/trial',
-            AppDestination.projects => '/modules',
-            AppDestination.blocked => '/blocked',
-            _ => '/',
-          };
+        final expectedPath = switch (current.destination) {
+          AppDestination.verifyEmail => '/verify-email',
+          AppDestination.verifyMobile => '/verify-mobile',
+          AppDestination.verifyIdentity => '/verify-identity',
+          AppDestination.authorizeBilling => '/billing/trial',
+          AppDestination.projects => '/modules',
+          AppDestination.blocked => '/blocked',
+          _ => '/',
+        };
 
-          if (current.destination != AppDestination.projects) {
-            if (path != expectedPath && path != '/onboarding-redirect') {
-              return expectedPath;
-            }
+        if (current.destination != AppDestination.projects) {
+          if (path != expectedPath && path != '/onboarding-redirect') {
+            return expectedPath;
           }
+        }
 
-          // Let them go to the specific redirect handler if they need to be routed
-          if (path == '/onboarding-redirect') {
-             switch (current.destination) {
-               case AppDestination.verifyEmail:
-                 return '/verify-email';
-               case AppDestination.verifyMobile:
-                 return '/verify-mobile';
-               case AppDestination.verifyIdentity:
-                 return '/verify-identity';
-               case AppDestination.authorizeBilling:
-                 return '/billing/trial';
-               case AppDestination.projects:
-                 return '/modules';
-               case AppDestination.blocked:
-                 return '/blocked';
-               default:
-                 return '/';
-             }
-          }
+        // Let them go to the specific redirect handler if they need to be routed
+        if (path == '/onboarding-redirect') {
+          return expectedPath;
         }
 
         return null;
       },
+      errorBuilder: (context, state) => Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Page not found'),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () => context.go('/'),
+                child: const Text('Go Home'),
+              ),
+            ],
+          ),
+        ),
+      ),
       routes: [
         GoRoute(
           path: '/',
@@ -189,53 +183,6 @@ class AppRouter {
         GoRoute(
           path: '/modules',
           builder: (context, state) => const ModuleSelectionScreen(),
-          onExit: (context) async {
-            final l10n = AppLocalizations.of(context);
-            final shouldExit = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                backgroundColor: const Color(0xFF1E293B),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: Color(0xFF334155), width: 1),
-                ),
-                title: Text(
-                  l10n?.exitApp ?? 'Exit MANDAP?',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    fontSize: 18,
-                  ),
-                ),
-                content: Text(
-                  l10n?.confirmExit ?? 'Are you sure you want to exit the application?',
-                  style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 14),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(false),
-                    child: Text(
-                      l10n?.cancel ?? 'Cancel',
-                      style: const TextStyle(color: Color(0xFF94A3B8), fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.trussPrimary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    onPressed: () => Navigator.of(ctx).pop(true),
-                    child: Text(l10n?.exit ?? 'Exit'),
-                  ),
-                ],
-              ),
-            );
-            if (shouldExit == true) {
-              SystemNavigator.pop();
-            }
-            return shouldExit ?? false;
-          },
         ),
         GoRoute(
           path: '/truss-wizard',
@@ -248,9 +195,9 @@ class AppRouter {
           path: '/truss-planner',
           builder: (context, state) {
             final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
-            final trussSize = _parseBoundedDouble(state.uri.queryParameters['trussSize']);
-            final width = _parseBoundedDouble(state.uri.queryParameters['width']);
-            final length = _parseBoundedDouble(state.uri.queryParameters['length']);
+            final trussSize = _parseBoundedDouble(state.uri.queryParameters['trussSize'], min: 1.0, max: 100.0);
+            final width = _parseBoundedDouble(state.uri.queryParameters['width'], min: 1.0, max: 500.0);
+            final length = _parseBoundedDouble(state.uri.queryParameters['length'], min: 1.0, max: 500.0);
             return MandapEditorScreen(
               projectId: projectId ?? 'new',
               initialTrussSize: trussSize,
@@ -268,10 +215,10 @@ class AppRouter {
           path: '/editor',
           builder: (context, state) {
             final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']) ?? 'new';
-            final trussSize = _parseBoundedDouble(state.uri.queryParameters['trussSize']);
-            final calcSize = _parseBoundedDouble(state.uri.queryParameters['calcSize']);
-            final width = _parseBoundedDouble(state.uri.queryParameters['width']);
-            final length = _parseBoundedDouble(state.uri.queryParameters['length']);
+            final trussSize = _parseBoundedDouble(state.uri.queryParameters['trussSize'], min: 1.0, max: 100.0);
+            final calcSize = _parseBoundedDouble(state.uri.queryParameters['calcSize'], min: 1.0, max: 100.0);
+            final width = _parseBoundedDouble(state.uri.queryParameters['width'], min: 1.0, max: 500.0);
+            final length = _parseBoundedDouble(state.uri.queryParameters['length'], min: 1.0, max: 500.0);
             return MandapEditorScreen(
               projectId: projectId,
               initialTrussSize: trussSize,
@@ -292,9 +239,9 @@ class AppRouter {
           path: '/pole',
           builder: (context, state) {
             final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
-            final len = _parseBoundedDouble(state.uri.queryParameters['length']);
-            final wid = _parseBoundedDouble(state.uri.queryParameters['width']);
-            final pipe = _parseBoundedDouble(state.uri.queryParameters['pipeSize']);
+            final len = _parseBoundedDouble(state.uri.queryParameters['length'], min: 1.0, max: 500.0);
+            final wid = _parseBoundedDouble(state.uri.queryParameters['width'], min: 1.0, max: 500.0);
+            final pipe = _parseBoundedDouble(state.uri.queryParameters['pipeSize'], min: 1.0, max: 100.0);
             return PoleCalculatorScreen(
               projectId: projectId ?? 'new',
               initialLength: len,
@@ -307,10 +254,10 @@ class AppRouter {
           path: '/stage',
           builder: (context, state) {
             final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
-            final len = _parseBoundedDouble(state.uri.queryParameters['length']);
-            final wid = _parseBoundedDouble(state.uri.queryParameters['width']);
-            final tl = _parseBoundedDouble(state.uri.queryParameters['tableLength']);
-            final tw = _parseBoundedDouble(state.uri.queryParameters['tableWidth']);
+            final len = _parseBoundedDouble(state.uri.queryParameters['length'], min: 1.0, max: 500.0);
+            final wid = _parseBoundedDouble(state.uri.queryParameters['width'], min: 1.0, max: 500.0);
+            final tl = _parseBoundedDouble(state.uri.queryParameters['tableLength'], min: 1.0, max: 100.0);
+            final tw = _parseBoundedDouble(state.uri.queryParameters['tableWidth'], min: 1.0, max: 100.0);
             return StageCalculatorScreen(
               projectId: projectId ?? 'new',
               initialLength: len,
@@ -324,10 +271,10 @@ class AppRouter {
           path: '/flooring',
           builder: (context, state) {
             final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
-            final len = _parseBoundedDouble(state.uri.queryParameters['length']);
-            final wid = _parseBoundedDouble(state.uri.queryParameters['width']);
-            final cl = _parseBoundedDouble(state.uri.queryParameters['carpetLength']);
-            final cw = _parseBoundedDouble(state.uri.queryParameters['carpetWidth']);
+            final len = _parseBoundedDouble(state.uri.queryParameters['length'], min: 1.0, max: 500.0);
+            final wid = _parseBoundedDouble(state.uri.queryParameters['width'], min: 1.0, max: 500.0);
+            final cl = _parseBoundedDouble(state.uri.queryParameters['carpetLength'], min: 1.0, max: 100.0);
+            final cw = _parseBoundedDouble(state.uri.queryParameters['carpetWidth'], min: 1.0, max: 100.0);
             return FlooringCalculatorScreen(
               projectId: projectId ?? 'new',
               initialLength: len,

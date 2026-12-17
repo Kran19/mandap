@@ -161,11 +161,13 @@ class _StageCalculatorScreenContentState extends State<_StageCalculatorScreenCon
                               child: CircularProgressIndicator(color: AppColors.stagePrimary),
                             )
                           : controller.viewMode == StageViewMode.mode2D
-                              ? CustomPaint(painter: Stage2DPainter(result: result))
+                              ? RepaintBoundary(
+                                  child: CustomPaint(painter: Stage2DPainter(result: result)),
+                                )
                               : Listener(
-                                  onPointerDown: (_) => setState(() => _pointerCount++),
-                                  onPointerUp: (_) => setState(() => _pointerCount = (_pointerCount - 1).clamp(0, 10)),
-                                  onPointerCancel: (_) => setState(() => _pointerCount = (_pointerCount - 1).clamp(0, 10)),
+                                  onPointerDown: (_) => _pointerCount++,
+                                  onPointerUp: (_) => _pointerCount = (_pointerCount - 1).clamp(0, 10),
+                                  onPointerCancel: (_) => _pointerCount = (_pointerCount - 1).clamp(0, 10),
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onScaleStart: (_) => controller.onScaleStart(),
@@ -176,13 +178,15 @@ class _StageCalculatorScreenContentState extends State<_StageCalculatorScreenCon
                                         pointerCount: _pointerCount,
                                       );
                                     },
-                                    child: AnimatedBuilder(
-                                      animation: _animProgress,
-                                      builder: (context, _) => CustomPaint(
-                                        painter: Stage3DPainter(
-                                          result: result,
-                                          controller: controller,
-                                          animationProgress: _animProgress.value,
+                                    child: RepaintBoundary(
+                                      child: AnimatedBuilder(
+                                        animation: _animProgress,
+                                        builder: (context, _) => CustomPaint(
+                                          painter: Stage3DPainter(
+                                            result: result,
+                                            controller: controller,
+                                            animationProgress: _animProgress.value,
+                                          ),
                                         ),
                                       ),
                                     ),

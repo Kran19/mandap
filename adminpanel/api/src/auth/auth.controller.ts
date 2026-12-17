@@ -1,5 +1,26 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, Get, Query, UseGuards, UseInterceptors, UploadedFile, BadRequestException, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import {
+  Controller,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
+  Get,
+  Query,
+  Param,
+  UseGuards,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  HttpException,
+  Inject,
+  Optional,
+  Req,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -12,15 +33,19 @@ import { FileInterceptor } from '@nestjs/platform-express';
 // @ts-ignore
 import { memoryStorage } from 'multer';
 import { randomUUID } from 'crypto';
-import { mkdir, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { createReadStream } from 'fs';
+import { mkdir, stat, writeFile } from 'fs/promises';
+import { join, resolve, sep } from 'path';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
-import type { User } from '@prisma/client';
+import { AdminRole, type User } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 
 import { PrismaService } from '../prisma.service.js';
 import { maskAadhaar } from '../utils/aadhaar-crypto.util.js';
+import { REDIS_CLIENT } from '../redis/redis.module.js';
+import type { Redis } from 'ioredis';
+import { AdminPermissions } from '../admin/constants/admin-permissions.js';
 
 const ALLOWED_UPLOAD_MIME_EXTENSIONS: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -30,7 +55,16 @@ const ALLOWED_UPLOAD_MIME_EXTENSIONS: Record<string, string> = {
   'application/pdf': '.pdf',
 };
 
+const UPLOAD_EXTENSION_MIME_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+};
+
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const DAILY_USER_UPLOAD_QUOTA = 20;
+const SAFE_UPLOAD_FILENAME_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|pdf)$/i;
 
 function detectMagicBytes(buffer: Buffer): { mime: string; ext: string } | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
@@ -67,6 +101,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly prisma: PrismaService,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
 
   @Post('register')
@@ -90,13 +125,15 @@ export class AuthController {
   }
 
   @Get('check-phone')
-  @Throttle({ default: { limit: 20, ttl: 900000 } })
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 900000 } })
   checkPhoneGet(@Query('phone') phone: string) {
     return this.authService.checkPhone(phone);
   }
 
   @Post('check-phone')
-  @Throttle({ default: { limit: 20, ttl: 900000 } })
+  @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 10, ttl: 900000 } })
   @HttpCode(HttpStatus.OK)
   checkPhonePost(@Body() dto: CheckPhoneDto) {
     return this.authService.checkPhone(dto.phone);
@@ -133,8 +170,13 @@ export class AuthController {
   @Post('logout')
   @Throttle({ default: { limit: 20, ttl: 900000 } })
   @HttpCode(HttpStatus.OK)
-  logout(@Body() dto: RefreshDto) {
-    return this.authService.logout(dto.refreshToken);
+  logout(@Body() dto: RefreshDto, @Req() req: Request) {
+    const authHeader = req.headers.authorization;
+    const accessToken =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : undefined;
+    return this.authService.logout(dto.refreshToken, accessToken);
   }
 
   @Post('delete-account-request')
@@ -225,9 +267,27 @@ export class AuthController {
       cb(null, true);
     },
   }))
-  async uploadFile(@UploadedFile() file: any) {
+  async uploadFile(@CurrentUser() user: User, @UploadedFile() file: any) {
     if (!file || !file.buffer) {
       throw new BadRequestException('A valid file upload is required.');
+    }
+
+    if (this.redis) {
+      try {
+        const quotaKey = `upload_quota:${user.id}`;
+        const count = await this.redis.incr(quotaKey);
+        if (count === 1) {
+          await this.redis.expire(quotaKey, 86400);
+        }
+        if (count > DAILY_USER_UPLOAD_QUOTA) {
+          throw new HttpException(
+            'Daily file upload quota exceeded. Please try again tomorrow.',
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+      } catch (err) {
+        if (err instanceof HttpException) throw err;
+      }
     }
 
     const detected = detectMagicBytes(file.buffer);
@@ -240,5 +300,56 @@ export class AuthController {
     const filename = `${randomUUID()}${detected.ext}`;
     await writeFile(join('./uploads', filename), file.buffer);
     return { url: `/uploads/${filename}` };
+  }
+
+  @Get('uploads/:filename')
+  @UseGuards(JwtAuthGuard)
+  async getUploadedFile(
+    @CurrentUser() user: User,
+    @Param('filename') filename: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    if (!SAFE_UPLOAD_FILENAME_REGEX.test(filename)) {
+      throw new BadRequestException('Invalid upload filename.');
+    }
+
+    const targetUrl = `/uploads/${filename}`;
+    const isOwner = user.aadhaarFrontUrl === targetUrl || user.aadhaarBackUrl === targetUrl;
+
+    if (!isOwner) {
+      const adminMembership = await this.prisma.adminMembership.findUnique({
+        where: { userId: user.id },
+        include: { role: { include: { permissions: true } } },
+      });
+      const isActiveAdmin = Boolean(adminMembership?.isActive && adminMembership.role?.isActive);
+      const isSuperAdmin =
+        isActiveAdmin && adminMembership?.role?.name === AdminRole.SUPER_ADMIN;
+      const canReadUsers =
+        isActiveAdmin &&
+        adminMembership?.role?.permissions?.some((p) => p.action === AdminPermissions.USERS_READ);
+
+      if (!isSuperAdmin && !canReadUsers) {
+        throw new ForbiddenException('You do not have access to this file.');
+      }
+    }
+
+    const uploadsRoot = resolve(process.cwd(), 'uploads');
+    const filePath = resolve(uploadsRoot, filename);
+    if (!filePath.startsWith(`${uploadsRoot}${sep}`)) {
+      throw new BadRequestException('Invalid file path.');
+    }
+
+    try {
+      await stat(filePath);
+    } catch {
+      throw new NotFoundException('Uploaded file not found.');
+    }
+
+    const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+    res.setHeader('Content-Type', UPLOAD_EXTENSION_MIME_TYPES[ext] || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    return new StreamableFile(createReadStream(filePath));
   }
 }

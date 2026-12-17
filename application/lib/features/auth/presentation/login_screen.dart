@@ -167,6 +167,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
   }
 
   Future<void> _handleVerifyOtp() async {
+    if (_isLoading) return;
+    final challengeId = _challengeId;
+    if (challengeId == null || challengeId.isEmpty) {
+      setState(() => _errorMessage = 'Verification session expired. Please resend OTP.');
+      return;
+    }
     final otp = _otpController.text.trim();
     if (otp.length != 6) {
       setState(() => _errorMessage = 'Please enter the 6-digit OTP.');
@@ -179,7 +185,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
     });
 
     final authRepo = context.read<AuthRepository>();
-    final error = await authRepo.verifyLoginOtp(_challengeId!, otp);
+    final error = await authRepo.verifyLoginOtp(challengeId, otp);
 
     if (!mounted) return;
 
@@ -480,8 +486,10 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 4,
           children: [
             Text(
               l10n?.dontHaveAccount ?? "Don't have an account?",
@@ -497,7 +505,6 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
                 ],
               ),
             ),
-            const SizedBox(width: 4),
             GestureDetector(
               onTap: () => context.go('/register'),
               child: Text(

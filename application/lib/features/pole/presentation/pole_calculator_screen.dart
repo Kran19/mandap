@@ -151,11 +151,13 @@ class _PoleCalculatorScreenContentState extends State<_PoleCalculatorScreenConte
                               child: CircularProgressIndicator(color: AppColors.polePrimary),
                             )
                           : controller.viewMode == PoleViewMode.mode2D
-                              ? CustomPaint(painter: Pole2DPainter(result: result))
+                              ? RepaintBoundary(
+                                  child: CustomPaint(painter: Pole2DPainter(result: result)),
+                                )
                               : Listener(
-                                  onPointerDown: (_) => setState(() => _pointerCount++),
-                                  onPointerUp: (_) => setState(() => _pointerCount = (_pointerCount - 1).clamp(0, 10)),
-                                  onPointerCancel: (_) => setState(() => _pointerCount = (_pointerCount - 1).clamp(0, 10)),
+                                  onPointerDown: (_) => _pointerCount++,
+                                  onPointerUp: (_) => _pointerCount = (_pointerCount - 1).clamp(0, 10),
+                                  onPointerCancel: (_) => _pointerCount = (_pointerCount - 1).clamp(0, 10),
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onScaleStart: (_) => controller.onScaleStart(),
@@ -166,13 +168,15 @@ class _PoleCalculatorScreenContentState extends State<_PoleCalculatorScreenConte
                                         pointerCount: _pointerCount,
                                       );
                                     },
-                                    child: AnimatedBuilder(
-                                      animation: _animProgress,
-                                      builder: (context, _) => CustomPaint(
-                                        painter: Pole3DPainter(
-                                          result: result,
-                                          controller: controller,
-                                          animationProgress: _animProgress.value,
+                                    child: RepaintBoundary(
+                                      child: AnimatedBuilder(
+                                        animation: _animProgress,
+                                        builder: (context, _) => CustomPaint(
+                                          painter: Pole3DPainter(
+                                            result: result,
+                                            controller: controller,
+                                            animationProgress: _animProgress.value,
+                                          ),
                                         ),
                                       ),
                                     ),

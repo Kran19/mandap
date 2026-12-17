@@ -240,7 +240,7 @@ class _RazorpayMobileCheckoutSheetState extends State<_RazorpayMobileCheckoutShe
                       Text(
                         widget.description,
                         style: TextStyle(
-                          color: Colors.white.withOpacity(0.7),
+                          color: Colors.white.withValues(alpha: 0.7),
                           fontSize: 11,
                         ),
                         maxLines: 1,
@@ -263,7 +263,7 @@ class _RazorpayMobileCheckoutSheetState extends State<_RazorpayMobileCheckoutShe
                     Text(
                       'Token Auth',
                       style: TextStyle(
-                        color: const Color(0xFFE5C07B).withOpacity(0.9),
+                        color: const Color(0xFFE5C07B).withValues(alpha: 0.9),
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
                       ),

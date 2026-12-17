@@ -28,10 +28,11 @@ class _VerifyIdentityScreenState extends State<VerifyIdentityScreen> {
     });
 
     final authRepo = context.read<AuthRepository>();
+    final coordinator = context.read<BootstrapCoordinator>();
     final success = await authRepo.verifyIdentity(_identityController.text);
+    if (!mounted) return;
 
     if (success) {
-      final coordinator = context.read<BootstrapCoordinator>();
       await coordinator.bootstrap(); // Automatically moves to next step (Billing/Projects)
     } else {
       setState(() {

@@ -15,7 +15,7 @@ class Pole3DPainter extends CustomPainter {
     required this.result,
     required this.controller,
     this.animationProgress = 1.0,
-  }) : super(repaint: controller);
+  }) : super(repaint: Listenable.merge([controller, controller.cameraTick]));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -311,6 +311,8 @@ class Pole3DPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant Pole3DPainter oldDelegate) {
-    return true;
+    return oldDelegate.result != result ||
+        oldDelegate.controller != controller ||
+        oldDelegate.animationProgress != animationProgress;
   }
 }

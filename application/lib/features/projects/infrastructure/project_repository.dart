@@ -10,17 +10,21 @@ class ProjectRepository {
   ProjectRepository({required this.apiClient});
 
   Future<PaginatedProjects> getProjects(String organizationId, {int page = 1, int limit = 20}) async {
-    final response = await apiClient.get('/organizations/$organizationId/projects?page=$page&limit=$limit');
+    final encodedOrgId = Uri.encodeComponent(organizationId);
+    final response = await apiClient.get('/organizations/$encodedOrgId/projects?page=$page&limit=$limit');
     return PaginatedProjects.fromJson(jsonDecode(response.body));
   }
 
   Future<Project> getProject(String organizationId, String projectId) async {
-    final response = await apiClient.get('/organizations/$organizationId/projects/$projectId');
+    final encodedOrgId = Uri.encodeComponent(organizationId);
+    final encodedProjectId = Uri.encodeComponent(projectId);
+    final response = await apiClient.get('/organizations/$encodedOrgId/projects/$encodedProjectId');
     return ProjectDtoMapper.fromJson(jsonDecode(response.body));
   }
 
   Future<Project> createProject(String organizationId, String name, String? description) async {
-    final response = await apiClient.post('/organizations/$organizationId/projects', body: {
+    final encodedOrgId = Uri.encodeComponent(organizationId);
+    final response = await apiClient.post('/organizations/$encodedOrgId/projects', body: {
       'name': name,
       if (description != null) 'description': description,
     });
@@ -28,7 +32,9 @@ class ProjectRepository {
   }
 
   Future<Project> updateProject(String organizationId, String projectId, String? name, String? description) async {
-    final response = await apiClient.patch('/organizations/$organizationId/projects/$projectId', body: {
+    final encodedOrgId = Uri.encodeComponent(organizationId);
+    final encodedProjectId = Uri.encodeComponent(projectId);
+    final response = await apiClient.patch('/organizations/$encodedOrgId/projects/$encodedProjectId', body: {
       if (name != null) 'name': name,
       if (description != null) 'description': description,
     });
@@ -36,10 +42,14 @@ class ProjectRepository {
   }
 
   Future<void> archiveProject(String organizationId, String projectId) async {
-    await apiClient.post('/organizations/$organizationId/projects/$projectId/archive');
+    final encodedOrgId = Uri.encodeComponent(organizationId);
+    final encodedProjectId = Uri.encodeComponent(projectId);
+    await apiClient.post('/organizations/$encodedOrgId/projects/$encodedProjectId/archive');
   }
 
   Future<void> restoreProject(String organizationId, String projectId) async {
-    await apiClient.post('/organizations/$organizationId/projects/$projectId/restore');
+    final encodedOrgId = Uri.encodeComponent(organizationId);
+    final encodedProjectId = Uri.encodeComponent(projectId);
+    await apiClient.post('/organizations/$encodedOrgId/projects/$encodedProjectId/restore');
   }
 }

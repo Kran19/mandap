@@ -11,7 +11,7 @@ class LanguageSelectorDialog extends StatefulWidget {
   static Future<void> show(BuildContext context) {
     return showDialog<void>(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.78),
+      barrierColor: Colors.black.withValues(alpha: 0.78),
       builder: (ctx) => const LanguageSelectorDialog(),
     );
   }
@@ -58,18 +58,18 @@ class _LanguageSelectorDialogState extends State<LanguageSelectorDialog> {
           color: darkBg,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: goldColor.withOpacity(0.38),
+            color: goldColor.withValues(alpha: 0.38),
             width: 1.5,
           ),
           boxShadow: [
             BoxShadow(
-              color: goldColor.withOpacity(0.16),
+              color: goldColor.withValues(alpha: 0.16),
               blurRadius: 32,
               spreadRadius: 1,
               offset: const Offset(0, 8),
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(0.85),
+              color: Colors.black.withValues(alpha: 0.85),
               blurRadius: 40,
               spreadRadius: 4,
             ),
@@ -97,7 +97,7 @@ class _LanguageSelectorDialogState extends State<LanguageSelectorDialog> {
                       ),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: goldColor.withOpacity(0.45),
+                        color: goldColor.withValues(alpha: 0.45),
                         width: 1.2,
                       ),
                     ),
@@ -144,7 +144,7 @@ class _LanguageSelectorDialogState extends State<LanguageSelectorDialog> {
               ),
             ),
 
-            Divider(color: Colors.white.withOpacity(0.08), height: 1),
+            Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
 
             // Language List
             Flexible(
@@ -173,13 +173,13 @@ class _LanguageSelectorDialogState extends State<LanguageSelectorDialog> {
                               color: isSelected ? selectedCardBg : cardBg,
                               borderRadius: BorderRadius.circular(14),
                               border: Border.all(
-                                color: isSelected ? goldColor : Colors.white.withOpacity(0.09),
+                                color: isSelected ? goldColor : Colors.white.withValues(alpha: 0.09),
                                 width: isSelected ? 1.6 : 1.0,
                               ),
                               boxShadow: isSelected
                                   ? [
                                       BoxShadow(
-                                        color: goldColor.withOpacity(0.18),
+                                        color: goldColor.withValues(alpha: 0.18),
                                         blurRadius: 12,
                                         offset: const Offset(0, 3),
                                       ),
@@ -226,7 +226,7 @@ class _LanguageSelectorDialogState extends State<LanguageSelectorDialog> {
                                     shape: BoxShape.circle,
                                     color: isSelected ? goldColor : Colors.transparent,
                                     border: Border.all(
-                                      color: isSelected ? goldColor : Colors.white.withOpacity(0.25),
+                                      color: isSelected ? goldColor : Colors.white.withValues(alpha: 0.25),
                                       width: 1.5,
                                     ),
                                   ),
@@ -247,7 +247,7 @@ class _LanguageSelectorDialogState extends State<LanguageSelectorDialog> {
               ),
             ),
 
-            Divider(color: Colors.white.withOpacity(0.08), height: 1),
+            Divider(color: Colors.white.withValues(alpha: 0.08), height: 1),
 
             // Bottom CTA Button
             Padding(

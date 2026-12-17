@@ -153,11 +153,25 @@ export default function AdminSessionTimeout({
       const res = await fetch('/api/auth/heartbeat', { method: 'POST' });
       if (res.status === 401) {
         await performAutoLogout('session_timeout');
+        return;
+      }
+      if (!res.ok) {
+        // Retry transient 503/403 after ~30s instead of locking out for 5 minutes
+        lastHeartbeatRef.current = now - HEARTBEAT_MIN_INTERVAL_MS + 30_000;
+        return;
+      }
+      const confirmedNow = Date.now();
+      lastActivityRef.current = confirmedNow;
+      updateRemainingSeconds(ADMIN_IDLE_TIMEOUT_SECONDS);
+      try {
+        localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(confirmedNow));
+      } catch {
+        // Ignore storage errors
       }
     } catch {
-      // Non-fatal network glitch
+      lastHeartbeatRef.current = now - HEARTBEAT_MIN_INTERVAL_MS + 30_000;
     }
-  }, [performAutoLogout]);
+  }, [performAutoLogout, updateRemainingSeconds]);
 
   const recordActivity = useCallback(
     (forceHeartbeat = false) => {
@@ -165,17 +179,17 @@ export default function AdminSessionTimeout({
       // Ignore accidental noise while warning modal is open unless user clicks Stay Signed In
       if (showWarningRef.current && !forceHeartbeat) return;
 
-      const now = Date.now();
-      lastActivityRef.current = now;
-      updateRemainingSeconds(ADMIN_IDLE_TIMEOUT_SECONDS);
+      if (!forceHeartbeat) {
+        const now = Date.now();
+        lastActivityRef.current = now;
+        updateRemainingSeconds(ADMIN_IDLE_TIMEOUT_SECONDS);
 
-      try {
-        localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
-      } catch {
-        // Ignore storage errors
-      }
-
-      if (forceHeartbeat) {
+        try {
+          localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
+        } catch {
+          // Ignore storage errors
+        }
+      } else {
         lastHeartbeatRef.current = 0;
       }
       void sendHeartbeat();

@@ -317,27 +317,11 @@ Widget _buildDimensionEditors(NodeId nodeId) {
 
   Widget buildField(String label, double? value, void Function(double?) onChanged) {
     return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
-          const SizedBox(height: 4),
-          TextField(
-            controller: TextEditingController(text: value?.toString() ?? ''),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            decoration: InputDecoration(
-              isDense: true,
-              filled: true,
-              fillColor: const Color(0xFF0F172A),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
-            ),
-            onSubmitted: (text) {
-              final val = double.tryParse(text);
-              onChanged(val);
-            },
-          ),
-        ],
+      child: _DimensionNumberField(
+        key: ValueKey('${nodeId.value}_$label'),
+        label: label,
+        value: value,
+        onSubmittedValue: onChanged,
       ),
     );
   }
@@ -360,6 +344,78 @@ Widget _buildDimensionEditors(NodeId nodeId) {
     ),
   );
 }
+}
+
+class _DimensionNumberField extends StatefulWidget {
+  final String label;
+  final double? value;
+  final void Function(double?) onSubmittedValue;
+
+  const _DimensionNumberField({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onSubmittedValue,
+  });
+
+  @override
+  State<_DimensionNumberField> createState() => _DimensionNumberFieldState();
+}
+
+class _DimensionNumberFieldState extends State<_DimensionNumberField> {
+  late final TextEditingController _controller;
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value?.toString() ?? '');
+    _focusNode = FocusNode();
+  }
+
+  @override
+  void didUpdateWidget(covariant _DimensionNumberField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != oldWidget.value && !_focusNode.hasFocus) {
+      final nextText = widget.value?.toString() ?? '';
+      if (_controller.text != nextText) {
+        _controller.text = nextText;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.label, style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 11)),
+        const SizedBox(height: 4),
+        TextField(
+          controller: _controller,
+          focusNode: _focusNode,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: InputDecoration(
+            isDense: true,
+            filled: true,
+            fillColor: const Color(0xFF0F172A),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(4)),
+          ),
+          onSubmitted: (text) {
+            widget.onSubmittedValue(double.tryParse(text));
+          },
+        ),
+      ],
+    );
+  }
 }
 
 /// Quick snap helper used within the sheet without a full transform object.

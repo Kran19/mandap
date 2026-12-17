@@ -917,7 +917,6 @@ class _Mandap3DViewState extends State<Mandap3DView> with SingleTickerProviderSt
             child: AnimatedBuilder(
               animation: Listenable.merge([
                 widget.controller,
-                widget.controller3D,
                 _animProgress,
               ]),
               builder: (context, child) {
@@ -932,9 +931,6 @@ class _Mandap3DViewState extends State<Mandap3DView> with SingleTickerProviderSt
                     selectedNodeId: widget.controller.selectedNodeId,
                     selectedBayId: widget.controller.selectedBayId,
                     pendingEdgeSourceId: widget.controller.pendingEdgeStartNodeId,
-                    activeHandleNodeId: widget.controller3D.activeHandleNodeId,
-                    dragPreviewLengthFeet:
-                        widget.controller3D.dragPreviewLengthFeet,
                     animationProgress: _animProgress.value,
                     plotWidth: widget.controller.plotWidth,
                     plotDepth: widget.controller.plotDepth,

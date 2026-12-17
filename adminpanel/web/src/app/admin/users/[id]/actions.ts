@@ -3,15 +3,22 @@
 import { fetchApi } from '@/lib/api/client';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { assertSafeId } from '@/lib/validation/id';
+import {
+  extendUserTrialSchema,
+  parseActionInput,
+  updateUserDetailsSchema,
+  updateUserStatusSchema,
+} from '@/lib/validation/actions';
 import { UserSubscriptionSummary } from '@/types';
 import { revalidatePath } from 'next/cache';
 
 export async function updateUserStatus(userId: string, status: string) {
   try {
     const safeUserId = assertSafeId(userId, 'user ID');
+    const validated = parseActionInput(updateUserStatusSchema, { status });
     await fetchApi(`/api/v1/admin/users/${safeUserId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ status }),
+      body: JSON.stringify(validated),
     });
 
     revalidatePath('/admin/users');
@@ -43,9 +50,10 @@ export async function updateUserDetails(
 ) {
   try {
     const safeUserId = assertSafeId(userId, 'user ID');
+    const validated = parseActionInput(updateUserDetailsSchema, data);
     await fetchApi(`/api/v1/admin/users/${safeUserId}`, {
       method: 'PATCH',
-      body: JSON.stringify(data),
+      body: JSON.stringify(validated),
     });
 
     revalidatePath('/admin/users');
@@ -72,6 +80,14 @@ export async function extendUserTrial(
 ) {
   try {
     const safeUserId = assertSafeId(userId, 'user ID');
+    const validated = parseActionInput(extendUserTrialSchema, {
+      mode: options?.mode ?? 'add',
+      days,
+      exactEndDate: options?.exactEndDate,
+      planId: options?.planId,
+      status,
+      reason,
+    });
     const res = await fetchApi<{
       success: boolean;
       daysAdded: number;
@@ -79,12 +95,12 @@ export async function extendUserTrial(
     }>(`/api/v1/admin/users/${safeUserId}/extend-trial`, {
       method: 'POST',
       body: JSON.stringify({
-        mode: options?.mode ?? 'add',
-        days,
-        ...(options?.exactEndDate ? { exactEndDate: options.exactEndDate } : {}),
-        ...(options?.planId ? { planId: options.planId } : {}),
-        ...(status ? { status } : {}),
-        ...(reason ? { reason } : {}),
+        mode: validated.mode ?? 'add',
+        days: validated.days,
+        ...(validated.exactEndDate ? { exactEndDate: validated.exactEndDate } : {}),
+        ...(validated.planId ? { planId: validated.planId } : {}),
+        ...(validated.status ? { status: validated.status } : {}),
+        ...(validated.reason ? { reason: validated.reason } : {}),
       }),
     });
 

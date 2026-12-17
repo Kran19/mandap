@@ -26,7 +26,7 @@ class OrganizationRepository {
     if (orgId == null) return null;
 
     try {
-      final response = await apiClient.get('/organizations/$orgId');
+      final response = await apiClient.get('/organizations/${Uri.encodeComponent(orgId)}');
       if (response.statusCode == 200) {
         return Organization.fromJson(jsonDecode(response.body));
       }

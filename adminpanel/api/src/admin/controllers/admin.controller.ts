@@ -1,7 +1,9 @@
-import { Controller, Get, Patch, Post, Body, UseGuards, BadRequestException, ConflictException } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Body, UseGuards, BadRequestException, ConflictException, Optional } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { AdminPermissionGuard } from '../../auth/guards/admin-permission.guard.js';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
+import { AuthService } from '../../auth/auth.service.js';
 import { PrismaService } from '../../prisma.service.js';
 import { AdminAuditService } from '../services/admin-audit.service.js';
 import { AdminUpdateProfileDto, AdminChangePasswordDto } from '../dto/admin-profile.dto.js';
@@ -14,6 +16,7 @@ export class AdminController {
   constructor(
     private prisma: PrismaService,
     private auditService: AdminAuditService,
+    @Optional() private readonly authService?: AuthService,
   ) {}
 
   @Get()
@@ -118,6 +121,7 @@ export class AdminController {
   }
 
   @Post('change-password')
+  @Throttle({ default: { limit: 5, ttl: 900000 } })
   async changePassword(
     @CurrentUser() user: any,
     @Body() dto: AdminChangePasswordDto,
@@ -163,6 +167,8 @@ export class AdminController {
         tx,
       );
     });
+
+    await this.authService?.revokeAllUserAccessTokens(user.id);
 
     return { success: true, message: 'Password updated successfully.' };
   }

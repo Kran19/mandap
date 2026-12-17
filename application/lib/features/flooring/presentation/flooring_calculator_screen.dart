@@ -160,11 +160,13 @@ class _FlooringCalculatorScreenContentState extends State<_FlooringCalculatorScr
                               child: CircularProgressIndicator(color: AppColors.flooringPrimary),
                             )
                           : controller.viewMode == FlooringViewMode.mode2D
-                              ? CustomPaint(painter: Flooring2DPainter(result: result))
+                              ? RepaintBoundary(
+                                  child: CustomPaint(painter: Flooring2DPainter(result: result)),
+                                )
                               : Listener(
-                                  onPointerDown: (_) => setState(() => _pointerCount++),
-                                  onPointerUp: (_) => setState(() => _pointerCount = (_pointerCount - 1).clamp(0, 10)),
-                                  onPointerCancel: (_) => setState(() => _pointerCount = (_pointerCount - 1).clamp(0, 10)),
+                                  onPointerDown: (_) => _pointerCount++,
+                                  onPointerUp: (_) => _pointerCount = (_pointerCount - 1).clamp(0, 10),
+                                  onPointerCancel: (_) => _pointerCount = (_pointerCount - 1).clamp(0, 10),
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onScaleStart: (_) => controller.onScaleStart(),
@@ -175,14 +177,16 @@ class _FlooringCalculatorScreenContentState extends State<_FlooringCalculatorScr
                                         pointerCount: _pointerCount,
                                       );
                                     },
-                                    child: AnimatedBuilder(
-                                      animation: _animProgress,
-                                      builder: (context, _) => CustomPaint(
-                                        painter: Flooring3DPainter(
-                                          result: result,
-                                          controller: controller,
-                                          animationProgress: _animProgress.value,
-                                          l10n: AppLocalizations.of(context),
+                                    child: RepaintBoundary(
+                                      child: AnimatedBuilder(
+                                        animation: _animProgress,
+                                        builder: (context, _) => CustomPaint(
+                                          painter: Flooring3DPainter(
+                                            result: result,
+                                            controller: controller,
+                                            animationProgress: _animProgress.value,
+                                            l10n: AppLocalizations.of(context),
+                                          ),
                                         ),
                                       ),
                                     ),

@@ -18,7 +18,7 @@ class Flooring3DPainter extends CustomPainter {
     required this.controller,
     this.animationProgress = 1.0,
     this.l10n,
-  }) : super(repaint: controller);
+  }) : super(repaint: Listenable.merge([controller, controller.cameraTick]));
 
   @override
   void paint(Canvas canvas, Size size) {

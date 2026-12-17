@@ -90,7 +90,7 @@ class _ComponentWizardScreenState extends State<ComponentWizardScreen> {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    const Color(0xFF6366F1).withOpacity(0.18),
+                    const Color(0xFF6366F1).withValues(alpha: 0.18),
                     Colors.transparent,
                   ],
                 ),
@@ -324,7 +324,7 @@ class _ComponentWizardScreenState extends State<ComponentWizardScreen> {
               Text(
                 subtitle,
                 style: TextStyle(
-                  color: Colors.white.withOpacity(0.55),
+                  color: Colors.white.withValues(alpha: 0.55),
                   fontSize: 13,
                 ),
               ),
@@ -381,7 +381,7 @@ class _MeasurementFormBase extends StatelessWidget {
                           fontWeight: FontWeight.bold)),
                   Text(subtitle,
                       style: TextStyle(
-                          color: Colors.white.withOpacity(0.55), fontSize: 13)),
+                          color: Colors.white.withValues(alpha: 0.55), fontSize: 13)),
                 ],
               ),
             ],
@@ -397,9 +397,9 @@ class _MeasurementFormBase extends StatelessWidget {
                 child: Container(
                   padding: const EdgeInsets.all(28),
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.04),
+                    color: Colors.white.withValues(alpha: 0.04),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white.withOpacity(0.1)),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -503,25 +503,25 @@ Widget _numberField(TextEditingController ctrl, String label, {String? hint}) {
       style: const TextStyle(color: Colors.white),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(color: Colors.white.withOpacity(0.6)),
+        labelStyle: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
         hintText: hint,
-        hintStyle: TextStyle(color: Colors.white.withOpacity(0.3)),
+        hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
         filled: true,
-        fillColor: Colors.white.withOpacity(0.06),
+        fillColor: Colors.white.withValues(alpha: 0.06),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.15)),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.15)),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.15)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: Color(0xFF6366F1)),
         ),
         suffixText: 'ft',
-        suffixStyle: TextStyle(color: Colors.white.withOpacity(0.4)),
+        suffixStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
       ),
     ),
   );
@@ -613,7 +613,7 @@ class _TrussMeasurementFormState extends State<_TrussMeasurementForm> {
               children: [
                 Text(
                   'Available Truss Inventory',
-                  style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 13),
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -622,7 +622,7 @@ class _TrussMeasurementFormState extends State<_TrussMeasurementForm> {
                       margin: const EdgeInsets.only(right: 8),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF6366F1).withOpacity(0.2),
+                        color: const Color(0xFF6366F1).withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: const Color(0xFF6366F1)),
                       ),
@@ -645,9 +645,9 @@ class _TrussMeasurementFormState extends State<_TrussMeasurementForm> {
             margin: const EdgeInsets.only(bottom: 16),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.06),
+              color: Colors.white.withValues(alpha: 0.06),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white.withOpacity(0.15)),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
             ),
             child: SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -657,7 +657,7 @@ class _TrussMeasurementFormState extends State<_TrussMeasurementForm> {
               ),
               subtitle: Text(
                 'Generates 17th center pole and 4-way internal truss division (600 ft total)',
-                style: TextStyle(color: Colors.white.withOpacity(0.6), fontSize: 11),
+                style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 11),
               ),
               value: _includeCenterCross,
               activeColor: const Color(0xFF6366F1),

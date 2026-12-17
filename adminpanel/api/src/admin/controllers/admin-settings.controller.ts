@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Inject, Optional, Patch, UseGuards } from '@nestjs/common';
 import { IsBoolean, IsEmail, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
@@ -8,8 +8,9 @@ import { AdminPermissions } from '../constants/admin-permissions.js';
 import { AppSettingsService } from '../../billing/services/app-settings.service.js';
 import { AdminAuditService } from '../services/admin-audit.service.js';
 import { PrismaService } from '../../prisma.service.js';
-import { resolveSubscriptionSummary } from '../../billing/utils/ist-trial.util.js';
-import { MembershipRole, OrderStatus, SubscriptionStatus, VerificationStatus, AdminRole } from '@prisma/client';
+import { OrderStatus, VerificationStatus, AdminRole } from '@prisma/client';
+import { REDIS_CLIENT } from '../../redis/redis.module.js';
+import type { Redis } from 'ioredis';
 
 export class UpdateAppSettingsDto {
   @IsOptional()
@@ -46,6 +47,7 @@ export class AdminSettingsController {
     private readonly appSettingsService: AppSettingsService,
     private readonly auditService: AdminAuditService,
     private readonly prisma: PrismaService,
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {}
 
   @Get('settings')
@@ -90,6 +92,21 @@ export class AdminSettingsController {
       perms.has(AdminPermissions.PAYMENTS_READ);
 
     const settings = await this.appSettingsService.getSettings();
+    const cacheKey = `admin:dashboard-stats:${canViewFinance ? 'fin' : 'basic'}:${settings.defaultFreeTrialDays}`;
+
+    if (this.redis) {
+      try {
+        const cached = await this.redis.get(cacheKey);
+        if (cached) {
+          return JSON.parse(cached);
+        }
+      } catch {
+        // Fallback to live DB query if Redis read fails
+      }
+    }
+
+    const trialDays = Math.max(1, settings.defaultFreeTrialDays || 15);
+
     const [
       usersTotal,
       recentUsers,
@@ -99,6 +116,7 @@ export class AdminSettingsController {
       pendingOrdersCount,
       smsCount,
       verifiedCount,
+      statusBuckets,
     ] = await Promise.all([
       this.prisma.user.count(),
       this.prisma.user.findMany({
@@ -128,79 +146,93 @@ export class AdminSettingsController {
         : Promise.resolve(0),
       this.prisma.verificationLog.count({ where: { channel: 'SMS' } }),
       this.prisma.verificationLog.count({ where: { status: VerificationStatus.VERIFIED } }),
+      this.prisma.$queryRaw<
+        Array<{
+          active_trials: bigint | number;
+          expiring_soon: bigint | number;
+          active_paid: bigint | number;
+          expired_users: bigint | number;
+        }>
+      >`
+        WITH user_summary AS (
+          SELECT
+            sub.status AS sub_status,
+            CASE
+              WHEN sub."currentPeriodEnd" IS NOT NULL THEN (sub."currentPeriodEnd" AT TIME ZONE 'UTC')
+              ELSE NULL
+            END AS period_end,
+            (date_trunc('day', NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata') AS today_ist_midnight,
+            ((date_trunc('day', (u."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata') + (${trialDays}::int * INTERVAL '1 day')) AT TIME ZONE 'Asia/Kolkata') AS default_trial_end
+          FROM "User" u
+          LEFT JOIN LATERAL (
+            SELECT om."organizationId"
+            FROM "OrganizationMember" om
+            WHERE om."userId" = u.id
+            ORDER BY CASE WHEN om.role = 'OWNER' THEN 0 ELSE 1 END, om."createdAt" ASC
+            LIMIT 1
+          ) pm ON true
+          LEFT JOIN LATERAL (
+            SELECT s.status, s."currentPeriodEnd"
+            FROM "Subscription" s
+            WHERE s."organizationId" = pm."organizationId"
+            ORDER BY s."updatedAt" DESC
+            LIMIT 1
+          ) sub ON true
+        ),
+        classified AS (
+          SELECT
+            CASE
+              WHEN sub_status IS NULL AND NOW() < default_trial_end THEN 'TRIAL'
+              WHEN sub_status = 'TRIALING' AND (period_end IS NULL OR NOW() < period_end) THEN 'TRIAL'
+              WHEN sub_status = 'ACTIVE' AND (period_end IS NULL OR NOW() < period_end) THEN 'PAID'
+              ELSE 'EXPIRED'
+            END AS bucket,
+            CASE
+              WHEN sub_status IS NULL THEN default_trial_end
+              ELSE period_end
+            END AS effective_end,
+            today_ist_midnight
+          FROM user_summary
+        )
+        SELECT
+          COUNT(*) FILTER (WHERE bucket = 'TRIAL') AS active_trials,
+          COUNT(*) FILTER (
+            WHERE bucket = 'TRIAL'
+              AND effective_end IS NOT NULL
+              AND GREATEST(
+                1,
+                ROUND(
+                  EXTRACT(
+                    EPOCH FROM (
+                      (date_trunc('day', effective_end AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')
+                      - today_ist_midnight
+                    )
+                  ) / 86400.0
+                )
+              ) <= 3
+          ) AS expiring_soon,
+          COUNT(*) FILTER (WHERE bucket = 'PAID') AS active_paid,
+          COUNT(*) FILTER (WHERE bucket = 'EXPIRED') AS expired_users
+        FROM classified
+      `,
     ]);
 
-    let activeTrials = 0;
-    let activePaidSubscriptions = 0;
-    let expiredUsers = 0;
-    let expiringSoon = 0;
+    const bucketRow = statusBuckets[0] ?? {
+      active_trials: 0,
+      expiring_soon: 0,
+      active_paid: 0,
+      expired_users: 0,
+    };
 
-    const BATCH_SIZE = 500;
-    let cursorId: string | undefined;
-    while (true) {
-      const batch = await this.prisma.user.findMany({
-        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-        take: BATCH_SIZE,
-        orderBy: { id: 'asc' },
-        select: {
-          id: true,
-          createdAt: true,
-          organizations: {
-            take: 5,
-            orderBy: { createdAt: 'asc' },
-            include: {
-              organization: {
-                include: {
-                  subscriptions: {
-                    orderBy: { updatedAt: 'desc' },
-                    take: 1,
-                    include: { plan: true },
-                  },
-                },
-              },
-            },
-          },
-        },
-      });
-      if (batch.length === 0) break;
-      cursorId = batch[batch.length - 1].id;
-
-      for (const user of batch) {
-        const primaryMembership =
-          user.organizations.find((m) => m.role === MembershipRole.OWNER) ?? user.organizations[0];
-        const org = primaryMembership?.organization ?? null;
-        const latestSub = org?.subscriptions?.[0] ?? null;
-
-        const summary = resolveSubscriptionSummary({
-          userCreatedAt: user.createdAt,
-          organizationId: org?.id ?? null,
-          organizationName: org?.name ?? null,
-          defaultFreeTrialDays: settings.defaultFreeTrialDays,
-          subscription: latestSub,
-        });
-
-        if (summary.subscriptionStatus === SubscriptionStatus.TRIALING && summary.applicationAccess) {
-          activeTrials++;
-          if (summary.remainingDays <= 3) expiringSoon++;
-        } else if (summary.subscriptionStatus === SubscriptionStatus.ACTIVE && summary.applicationAccess) {
-          activePaidSubscriptions++;
-        } else {
-          expiredUsers++;
-        }
-      }
-
-      if (batch.length < BATCH_SIZE) break;
-    }
-
-    return {
+    const result = {
       defaultFreeTrialDays: settings.defaultFreeTrialDays,
       usersTotal,
       orgsTotal,
       projectsTotal,
-      activeTrials,
-      expiringSoon,
-      activePaidSubscriptions,
-      expiredUsers,
+      activeTrials: Number(bucketRow.active_trials ?? 0),
+      expiringSoon: Number(bucketRow.expiring_soon ?? 0),
+      activePaidSubscriptions: Number(bucketRow.active_paid ?? 0),
+      expiredUsers: Number(bucketRow.expired_users ?? 0),
       totalRevenue: paidOrdersAgg._sum.totalAmount ? Number(paidOrdersAgg._sum.totalAmount) : 0,
       paidOrdersCount: paidOrdersAgg._count,
       pendingOrdersCount,
@@ -208,5 +240,15 @@ export class AdminSettingsController {
       verifiedCount,
       recentUsers,
     };
+
+    if (this.redis) {
+      try {
+        await this.redis.set(cacheKey, JSON.stringify(result), 'EX', 30);
+      } catch {
+        // Ignore Redis write failures
+      }
+    }
+
+    return result;
   }
 }

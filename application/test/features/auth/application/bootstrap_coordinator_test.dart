@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,6 +8,7 @@ import 'package:mandap/features/auth/domain/models/auth_state.dart';
 import 'package:mandap/features/auth/domain/models/auth_user.dart';
 import 'package:mandap/features/auth/infrastructure/auth_repository.dart';
 import 'package:mandap/features/billing/infrastructure/billing_repository.dart';
+import 'package:mandap/features/billing/domain/models/billing_pricing_config.dart';
 import 'package:mandap/features/billing/domain/models/entitlement_result.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {}
@@ -232,5 +234,131 @@ void main() {
     expect(coordinator.current.destination, AppDestination.authorizeBilling);
     expect(coordinator.isFreeTrial, isFalse);
     expect(coordinator.remainingFreeDays, equals(0));
+  });
+
+  test('handleSessionExpired resets authenticated state back to login immediately', () async {
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
+      id: 'u_exp_session',
+      email: 'session@test.com',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_session',
+    ));
+    when(() => mockBillingRepository.getEntitlement('org_session')).thenAnswer((_) async => const EntitlementResult(
+      applicationAccess: true,
+      subscriptionStatus: 'ACTIVE',
+    ));
+
+    await coordinator.bootstrap();
+    expect(coordinator.current.authState, AppAuthState.authenticated);
+    expect(coordinator.current.destination, AppDestination.projects);
+
+    await coordinator.handleSessionExpired();
+
+    expect(coordinator.current.authState, AppAuthState.unauthenticated);
+    expect(coordinator.current.destination, AppDestination.login);
+    expect(coordinator.current.user, isNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('user_phone'), isNull);
+    expect(prefs.getString('mandap_layout_p1'), isNull);
+  });
+
+  test('revalidateIfStale refreshes server entitlement and blocks when trial expires mid-session', () async {
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
+      id: 'u_mid',
+      email: 'mid@test.com',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_mid',
+    ));
+
+    var callCount = 0;
+    when(() => mockBillingRepository.getEntitlement('org_mid')).thenAnswer((_) async {
+      callCount += 1;
+      if (callCount == 1) {
+        return const EntitlementResult(
+          applicationAccess: true,
+          subscriptionStatus: 'TRIALING',
+          remainingTrialDays: 1,
+        );
+      }
+      return const EntitlementResult(
+        applicationAccess: false,
+        subscriptionStatus: 'EXPIRED',
+        remainingTrialDays: 0,
+        reason: 'TRIAL_EXPIRED',
+      );
+    });
+
+    await coordinator.bootstrap();
+    expect(coordinator.current.destination, AppDestination.projects);
+
+    await coordinator.revalidateIfStale(maxAge: Duration.zero);
+    expect(coordinator.current.destination, AppDestination.authorizeBilling);
+    verify(() => mockBillingRepository.getEntitlement('org_mid')).called(2);
+  });
+
+  test('logout and handleSessionExpired during in-flight bootstrap do not resurrect authenticated state', () async {
+    final getMeCompleter = Completer<AuthUser?>();
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.logoutServer()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.clearTokens()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) => getMeCompleter.future);
+
+    final inflight = coordinator.bootstrap();
+    await Future<void>.delayed(Duration.zero);
+
+    final logoutFuture = coordinator.logout();
+    getMeCompleter.complete(const AuthUser(
+      id: 'race_user',
+      email: 'race@test.com',
+      phone: '+919999999999',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_race',
+    ));
+
+    await Future.wait([inflight, logoutFuture]);
+
+    expect(coordinator.current.authState, AppAuthState.unauthenticated);
+    expect(coordinator.current.destination, AppDestination.login);
+    expect(coordinator.current.user, isNull);
+  });
+
+  test('BillingPricingConfig.fromConfigJson(config.toJson()) preserves pricing fields', () {
+    const config = BillingPricingConfig(
+      planId: 'plan_pro',
+      planSlug: 'pro-mandap',
+      planName: 'Mandap Pro',
+      monthlyPrice: 149,
+      monthlyCompareAtPrice: 299,
+      yearlyPrice: 1499,
+      yearlyCompareAtPrice: 2999,
+      yearlyBadgeText: 'POPULAR',
+      defaultFreeTrialDays: 21,
+      supportEmail: 'help@example.com',
+      trialBannerEnabled: false,
+      trialBannerTitle: 'Promo Trial',
+    );
+
+    final roundTripped = BillingPricingConfig.fromConfigJson(config.toJson());
+    expect(roundTripped.planId, 'plan_pro');
+    expect(roundTripped.planSlug, 'pro-mandap');
+    expect(roundTripped.planName, 'Mandap Pro');
+    expect(roundTripped.monthlyPrice, 149);
+    expect(roundTripped.monthlyCompareAtPrice, 299);
+    expect(roundTripped.yearlyPrice, 1499);
+    expect(roundTripped.yearlyCompareAtPrice, 2999);
+    expect(roundTripped.yearlyBadgeText, 'POPULAR');
+    expect(roundTripped.defaultFreeTrialDays, 21);
+    expect(roundTripped.supportEmail, 'help@example.com');
   });
 }

@@ -13,7 +13,7 @@ class TrialExpiredDialog extends StatefulWidget {
     return showDialog<void>(
       context: context,
       barrierDismissible: false,
-      barrierColor: Colors.black.withOpacity(0.88),
+      barrierColor: Colors.black.withValues(alpha: 0.88),
       builder: (ctx) => const TrialExpiredDialog(),
     );
   }
@@ -63,16 +63,16 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
           decoration: BoxDecoration(
             color: darkBg,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: goldColor.withOpacity(0.45), width: 1.6),
+            border: Border.all(color: goldColor.withValues(alpha: 0.45), width: 1.6),
             boxShadow: [
               BoxShadow(
-                color: goldColor.withOpacity(0.20),
+                color: goldColor.withValues(alpha: 0.20),
                 blurRadius: 36,
                 spreadRadius: 2,
                 offset: const Offset(0, 8),
               ),
               BoxShadow(
-                color: Colors.black.withOpacity(0.90),
+                color: Colors.black.withValues(alpha: 0.90),
                 blurRadius: 40,
                 spreadRadius: 4,
               ),
@@ -95,10 +95,10 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: goldColor.withOpacity(0.6), width: 1.5),
+                      border: Border.all(color: goldColor.withValues(alpha: 0.6), width: 1.5),
                       boxShadow: [
                         BoxShadow(
-                          color: goldColor.withOpacity(0.25),
+                          color: goldColor.withValues(alpha: 0.25),
                           blurRadius: 18,
                           offset: const Offset(0, 4),
                         ),
@@ -130,7 +130,7 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: Colors.white.withOpacity(0.70),
+                    color: Colors.white.withValues(alpha: 0.70),
                     height: 1.35,
                   ),
                 ),
@@ -146,11 +146,11 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                       color: _selectedPlan == 'yearly' ? selectedCardBg : cardBg,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: _selectedPlan == 'yearly' ? goldColor : Colors.white.withOpacity(0.1),
+                        color: _selectedPlan == 'yearly' ? goldColor : Colors.white.withValues(alpha: 0.1),
                         width: _selectedPlan == 'yearly' ? 1.6 : 1.0,
                       ),
                       boxShadow: _selectedPlan == 'yearly'
-                          ? [BoxShadow(color: goldColor.withOpacity(0.18), blurRadius: 10, offset: const Offset(0, 2))]
+                          ? [BoxShadow(color: goldColor.withValues(alpha: 0.18), blurRadius: 10, offset: const Offset(0, 2))]
                           : null,
                     ),
                     child: Row(
@@ -162,7 +162,7 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                             shape: BoxShape.circle,
                             color: _selectedPlan == 'yearly' ? goldColor : Colors.transparent,
                             border: Border.all(
-                              color: _selectedPlan == 'yearly' ? goldColor : Colors.white.withOpacity(0.3),
+                              color: _selectedPlan == 'yearly' ? goldColor : Colors.white.withValues(alpha: 0.3),
                               width: 1.5,
                             ),
                           ),
@@ -209,7 +209,7 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                                     Text(
                                       yearlyOrigText,
                                       style: TextStyle(
-                                        color: Colors.white.withOpacity(0.45),
+                                        color: Colors.white.withValues(alpha: 0.45),
                                         fontSize: 11,
                                         decoration: TextDecoration.lineThrough,
                                         decorationColor: Colors.redAccent,
@@ -237,11 +237,11 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                       color: _selectedPlan == 'monthly' ? selectedCardBg : cardBg,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: _selectedPlan == 'monthly' ? goldColor : Colors.white.withOpacity(0.1),
+                        color: _selectedPlan == 'monthly' ? goldColor : Colors.white.withValues(alpha: 0.1),
                         width: _selectedPlan == 'monthly' ? 1.6 : 1.0,
                       ),
                       boxShadow: _selectedPlan == 'monthly'
-                          ? [BoxShadow(color: goldColor.withOpacity(0.18), blurRadius: 10, offset: const Offset(0, 2))]
+                          ? [BoxShadow(color: goldColor.withValues(alpha: 0.18), blurRadius: 10, offset: const Offset(0, 2))]
                           : null,
                     ),
                     child: Row(
@@ -253,7 +253,7 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                             shape: BoxShape.circle,
                             color: _selectedPlan == 'monthly' ? goldColor : Colors.transparent,
                             border: Border.all(
-                              color: _selectedPlan == 'monthly' ? goldColor : Colors.white.withOpacity(0.3),
+                              color: _selectedPlan == 'monthly' ? goldColor : Colors.white.withValues(alpha: 0.3),
                               width: 1.5,
                             ),
                           ),
@@ -301,7 +301,7 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                                     Text(
                                       monthlyOrigText,
                                       style: TextStyle(
-                                        color: Colors.white.withOpacity(0.45),
+                                        color: Colors.white.withValues(alpha: 0.45),
                                         fontSize: 11,
                                         decoration: TextDecoration.lineThrough,
                                         decorationColor: Colors.redAccent,
@@ -360,7 +360,7 @@ class _TrialExpiredDialogState extends State<TrialExpiredDialog> {
                     },
                     child: Text(
                       'Sign Out',
-                      style: TextStyle(color: Colors.white.withOpacity(0.55), fontSize: 12),
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
                     ),
                   ),
                 ),

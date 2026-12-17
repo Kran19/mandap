@@ -28,10 +28,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     });
 
     final authRepo = context.read<AuthRepository>();
+    final coordinator = context.read<BootstrapCoordinator>();
     final success = await authRepo.verifyEmail(_tokenController.text);
+    if (!mounted) return;
 
     if (success) {
-      final coordinator = context.read<BootstrapCoordinator>();
       await coordinator.bootstrap(); // Automatically moves to next step
     } else {
       setState(() {
@@ -93,11 +94,12 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
                         });
                         final authRepo = context.read<AuthRepository>();
                         final sent = await authRepo.sendEmailVerificationCode();
+                        if (!mounted) return;
                         setState(() {
                           _isLoading = false;
                           _errorMessage = sent ? null : 'Failed to resend email code. Please try again.';
                         });
-                        if (sent && mounted) {
+                        if (sent) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(content: Text('A fresh verification code has been sent to your email.')),
                           );

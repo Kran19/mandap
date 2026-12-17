@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'razorpay_stub.dart'
-    if (dart.library.js) 'razorpay_web.dart';
+    if (dart.library.js_interop) 'razorpay_web.dart';
 
 class RazorpayBridge {
   static Future<Map<String, dynamic>?> openCheckout({

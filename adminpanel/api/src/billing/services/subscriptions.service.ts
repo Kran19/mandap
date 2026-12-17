@@ -91,10 +91,14 @@ export class SubscriptionsService {
     const subscription = await tx.subscription.findUnique({ where: { id: subscriptionId } });
     if (!subscription) return null;
 
-    if (subscription.status !== SubscriptionStatus.ACTIVE) {
+    if (
+      subscription.status !== SubscriptionStatus.ACTIVE &&
+      subscription.status !== SubscriptionStatus.TRIALING
+    ) {
       throw new ConflictException(`Cannot mark PAST_DUE from state ${subscription.status}`);
     }
 
+    const previousStatus = subscription.status;
     const now = new Date();
     // Give 7 days grace period
     const graceEnds = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
@@ -107,7 +111,49 @@ export class SubscriptionsService {
       },
     });
 
-    await this.createEvent(tx, subscription.id, 'PAYMENT_FAILED', SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE);
+    await this.createEvent(tx, subscription.id, 'PAYMENT_FAILED', previousStatus, SubscriptionStatus.PAST_DUE);
+    return updated;
+  }
+
+  async handleProviderActivatedOrCharged(
+    tx: Prisma.TransactionClient,
+    providerSubscriptionId: string,
+    eventType: 'ACTIVATED' | 'RENEWED',
+    providerPeriodEndUnix?: number,
+  ) {
+    const subscription = await tx.subscription.findUnique({
+      where: { providerSubscriptionId },
+    });
+    if (!subscription) return null;
+
+    // Do not let an out-of-order activation webhook resurrect an explicitly cancelled/expired subscription.
+    if (
+      subscription.status === SubscriptionStatus.CANCELLED ||
+      subscription.status === SubscriptionStatus.EXPIRED ||
+      subscription.status === SubscriptionStatus.RESTRICTED
+    ) {
+      return subscription;
+    }
+
+    const now = new Date();
+    const nextPeriodEnd =
+      typeof providerPeriodEndUnix === 'number' && Number.isFinite(providerPeriodEndUnix) && providerPeriodEndUnix > 0
+        ? new Date(providerPeriodEndUnix * 1000)
+        : addIstCalendarDays(now, 30);
+
+    const previousStatus = subscription.status;
+    const updated = await tx.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        status: SubscriptionStatus.ACTIVE,
+        currentPeriodStart: now,
+        currentPeriodEnd: nextPeriodEnd,
+        gracePeriodEndsAt: null,
+        cancelledAt: null,
+      },
+    });
+
+    await this.createEvent(tx, subscription.id, eventType, previousStatus, SubscriptionStatus.ACTIVE);
     return updated;
   }
 
@@ -118,18 +164,23 @@ export class SubscriptionsService {
     const subscription = await tx.subscription.findUnique({ where: { id: subscriptionId } });
     if (!subscription) return null;
 
+    if (subscription.status === SubscriptionStatus.EXPIRED) {
+      return subscription;
+    }
+
     if (subscription.status !== SubscriptionStatus.PAST_DUE) {
       throw new ConflictException(`Cannot EXPIRE from state ${subscription.status}`);
     }
 
-    const updated = await tx.subscription.update({
-      where: { id: subscriptionId },
-      data: {
-        status: SubscriptionStatus.EXPIRED,
-      },
+    const claimed = await tx.subscription.updateMany({
+      where: { id: subscriptionId, status: SubscriptionStatus.PAST_DUE },
+      data: { status: SubscriptionStatus.EXPIRED },
     });
 
-    await this.createEvent(tx, subscription.id, 'EXPIRED', SubscriptionStatus.PAST_DUE, SubscriptionStatus.EXPIRED);
+    const updated = await tx.subscription.findUnique({ where: { id: subscriptionId } });
+    if (claimed.count > 0) {
+      await this.createEvent(tx, subscription.id, 'EXPIRED', SubscriptionStatus.PAST_DUE, SubscriptionStatus.EXPIRED);
+    }
     return updated;
   }
 
@@ -162,6 +213,7 @@ export class SubscriptionsService {
     tx: Prisma.TransactionClient,
     providerSubscriptionId: string,
     trialDays?: number,
+    providerStartAtUnix?: number,
   ) {
     const trialSetup = await tx.trialSetup.findUnique({
       where: { providerSubscriptionId },
@@ -219,7 +271,18 @@ export class SubscriptionsService {
     }
 
     const now = new Date();
-    const trialEndsAt = addIstCalendarDays(now, effectiveTrialDays);
+    const computedEnd = addIstCalendarDays(now, effectiveTrialDays);
+    let trialEndsAt = computedEnd;
+    if (
+      typeof providerStartAtUnix === 'number' &&
+      Number.isFinite(providerStartAtUnix) &&
+      providerStartAtUnix > 0
+    ) {
+      const providerEnd = new Date(providerStartAtUnix * 1000);
+      if (providerEnd.getTime() < computedEnd.getTime()) {
+        trialEndsAt = providerEnd.getTime() >= now.getTime() ? providerEnd : now;
+      }
+    }
 
     // 1. Create the subscription in TRIALING state
     const subscription = await tx.subscription.create({
@@ -275,28 +338,32 @@ export class SubscriptionsService {
       subscription.currentPeriodEnd &&
       subscription.currentPeriodEnd.getTime() <= now.getTime()
     ) {
-      const updated = await tx.subscription.update({
-        where: { id: subscription.id },
+      const previousStatus = subscription.status;
+      const claimed = await tx.subscription.updateMany({
+        where: { id: subscription.id, status: previousStatus },
         data: { status: SubscriptionStatus.EXPIRED },
       });
 
-      await tx.trialClaim.updateMany({
-        where: {
-          OR: [
-            { subscriptionId: subscription.id },
-            { organizationId: subscription.organizationId, status: TrialStatus.ESTABLISHED },
-          ],
-        },
-        data: { status: TrialStatus.EXPIRED },
-      });
+      const updated = await tx.subscription.findUnique({ where: { id: subscription.id } });
+      if (claimed.count > 0) {
+        await tx.trialClaim.updateMany({
+          where: {
+            OR: [
+              { subscriptionId: subscription.id },
+              { organizationId: subscription.organizationId, status: TrialStatus.ESTABLISHED },
+            ],
+          },
+          data: { status: TrialStatus.EXPIRED },
+        });
 
-      await this.createEvent(
-        tx,
-        subscription.id,
-        subscription.status === SubscriptionStatus.TRIALING ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_EXPIRED',
-        subscription.status,
-        SubscriptionStatus.EXPIRED,
-      );
+        await this.createEvent(
+          tx,
+          subscription.id,
+          previousStatus === SubscriptionStatus.TRIALING ? 'TRIAL_EXPIRED' : 'SUBSCRIPTION_EXPIRED',
+          previousStatus,
+          SubscriptionStatus.EXPIRED,
+        );
+      }
       return updated;
     }
 

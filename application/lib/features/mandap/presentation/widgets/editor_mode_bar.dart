@@ -151,8 +151,8 @@ class EditorModeBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
               color: isActive
-                  ? activeColor.withOpacity(0.18)
-                  : const Color(0xFF1E293B).withOpacity(0.5),
+                  ? activeColor.withValues(alpha: 0.18)
+                  : const Color(0xFF1E293B).withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: isActive ? activeColor : const Color(0xFF334155),
@@ -161,7 +161,7 @@ class EditorModeBar extends StatelessWidget {
               boxShadow: isActive
                   ? [
                       BoxShadow(
-                        color: activeColor.withOpacity(0.25),
+                        color: activeColor.withValues(alpha: 0.25),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),

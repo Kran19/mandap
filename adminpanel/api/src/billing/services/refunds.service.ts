@@ -1,7 +1,7 @@
 import { Injectable, Inject, BadRequestException, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
 import type { PaymentProvider } from '../providers/payment-provider.interface.js';
-import { OrderStatus, PaymentStatus } from '@prisma/client';
+import { OrderStatus, PaymentStatus, SubscriptionStatus } from '@prisma/client';
 
 @Injectable()
 export class RefundsService {
@@ -117,6 +117,33 @@ export class RefundsService {
           where: { id: reservation.payment.orderId },
           data: { status: OrderStatus.REFUNDED },
         });
+      }
+
+      if (newStatus === PaymentStatus.REFUNDED && typeof tx.subscription?.findFirst === 'function') {
+        const activeSub = await tx.subscription.findFirst({
+          where: {
+            organizationId: reservation.payment.organizationId,
+            status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING] },
+          },
+          orderBy: { updatedAt: 'desc' },
+        });
+        if (activeSub) {
+          const prevStatus = activeSub.status;
+          await tx.subscription.update({
+            where: { id: activeSub.id },
+            data: { status: SubscriptionStatus.CANCELLED, cancelledAt: new Date() },
+          });
+          if (typeof tx.subscriptionEvent?.create === 'function') {
+            await tx.subscriptionEvent.create({
+              data: {
+                subscriptionId: activeSub.id,
+                eventType: 'SUBSCRIPTION_CANCELLED_ON_REFUND',
+                previousStatus: prevStatus,
+                newStatus: SubscriptionStatus.CANCELLED,
+              },
+            });
+          }
+        }
       }
 
       return refund;

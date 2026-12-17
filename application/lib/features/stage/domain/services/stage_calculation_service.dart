@@ -3,6 +3,8 @@ import '../models/stage_calculation_result.dart';
 import '../models/stage_table.dart';
 
 class StageCalculationService {
+  static const int maxGridCells = 25000;
+
   const StageCalculationService();
 
   StageCalculationResult calculate(StageCalculationInput input) {
@@ -28,6 +30,9 @@ class StageCalculationService {
     final int tablesAlongLength = (sl / orientedTableLength).ceil();
     final int tablesAlongWidth  = (sw / orientedTableWidth).ceil();
     final int totalTables       = tablesAlongLength * tablesAlongWidth;
+    if (totalTables > maxGridCells) {
+      throw ArgumentError('Requested stage grid exceeds maximum supported table count ($maxGridCells).');
+    }
 
     final double coveredLength = tablesAlongLength * orientedTableLength;
     final double coveredWidth  = tablesAlongWidth  * orientedTableWidth;

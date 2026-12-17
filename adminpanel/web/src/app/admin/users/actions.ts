@@ -4,6 +4,11 @@ import { fetchApi } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/errors';
 import { revalidatePath } from 'next/cache';
 import {
+  bulkExtendTrialSchema,
+  createUserSchema,
+  parseActionInput,
+} from '@/lib/validation/actions';
+import {
   deleteUser as apiDeleteUser,
   updateUserStatus as apiUpdateUserStatus,
   extendUserTrial as apiExtendUserTrial,
@@ -39,9 +44,10 @@ export async function createUserAction(data: {
   markVerified?: boolean;
 }) {
   try {
+    const validated = parseActionInput(createUserSchema, data);
     const res = await fetchApi<{ id: string }>('/api/v1/admin/users', {
       method: 'POST',
-      body: JSON.stringify(data),
+      body: JSON.stringify(validated),
     });
     revalidatePath('/admin/users');
     revalidatePath('/admin');
@@ -59,11 +65,12 @@ export async function bulkExtendTrialAction(data: {
   reason?: string;
 }) {
   try {
+    const validated = parseActionInput(bulkExtendTrialSchema, data);
     const res = await fetchApi<{ success: boolean; updatedCount: number; daysAdded: number }>(
       '/api/v1/admin/users/bulk-extend-trial',
       {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify(validated),
       },
     );
     revalidatePath('/admin/users');

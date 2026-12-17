@@ -172,7 +172,7 @@ class _RealisticTruss3dPainter extends CustomPainter {
 
     // Subtle lawn grid lines (matching Image 3)
     final gridPaint = Paint()
-      ..color = const Color(0xFF6B9240).withOpacity(0.4)
+      ..color = const Color(0xFF6B9240).withValues(alpha: 0.4)
       ..strokeWidth = 1.0;
 
     const step = 20.0;
@@ -200,7 +200,7 @@ class _RealisticTruss3dPainter extends CustomPainter {
     canvas.drawPath(
       boxPath,
       Paint()
-        ..color = const Color(0xFF00E5FF).withOpacity(0.35)
+        ..color = const Color(0xFF00E5FF).withValues(alpha: 0.35)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 5.0
         ..strokeCap = StrokeCap.round
@@ -234,7 +234,7 @@ class _RealisticTruss3dPainter extends CustomPainter {
       ..close();
 
     final fencePaint = Paint()
-      ..color = const Color(0xFF2C3E50).withOpacity(0.7)
+      ..color = const Color(0xFF2C3E50).withValues(alpha: 0.7)
       ..style = PaintingStyle.fill;
     canvas.drawPath(fencePath, fencePaint);
   }
@@ -340,7 +340,7 @@ class _RealisticTruss3dPainter extends CustomPainter {
 
     // Glowing center light node at intersection in 3D
     final glowPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withOpacity(0.5)
+      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.5)
       ..style = PaintingStyle.fill;
     canvas.drawCircle(centerProjected, 9.0, glowPaint);
 

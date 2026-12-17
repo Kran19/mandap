@@ -3,6 +3,7 @@
 import { fetchApi } from '@/lib/api/client';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { assertSafeId } from '@/lib/validation/id';
+import { parseActionInput, updateMemberRoleSchema } from '@/lib/validation/actions';
 import { revalidatePath } from 'next/cache';
 
 export async function removeMember(organizationId: string, userId: string) {
@@ -27,9 +28,10 @@ export async function updateMemberRole(organizationId: string, userId: string, r
   try {
     const safeOrgId = assertSafeId(organizationId, 'organization ID');
     const safeUserId = assertSafeId(userId, 'user ID');
+    const validated = parseActionInput(updateMemberRoleSchema, { role });
     await fetchApi(`/api/v1/admin/organizations/${safeOrgId}/members/${safeUserId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ role }),
+      body: JSON.stringify(validated),
     });
     
     revalidatePath(`/admin/organizations/${safeOrgId}`);

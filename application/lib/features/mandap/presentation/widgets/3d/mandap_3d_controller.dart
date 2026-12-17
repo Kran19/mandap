@@ -218,7 +218,7 @@ class Mandap3DController extends ChangeNotifier {
     final renderedKeys = <String>{};
     for (int i = 0; i < result.poles.length; i++) {
       final polePlacement = result.poles[i];
-      final poleId = PoleRenderId('pole_');
+      final poleId = PoleRenderId('pole_$i');
 
       // Determine the exact top elevation of this tower from layout nodes or edges
       MandapNode? matchingNode;
@@ -246,7 +246,7 @@ class Mandap3DController extends ChangeNotifier {
           heightFeet: poleHeight,
         ),
       );
-      renderedKeys.add('_');
+      renderedKeys.add('${polePlacement.x.round()}_${polePlacement.z.round()}');
     }
 
     // Also register any nodes designated with NodeSupport.pole or NodeType.corner
@@ -256,10 +256,10 @@ class Mandap3DController extends ChangeNotifier {
         continue;
       }
       if (node.support == NodeSupport.pole || node.type == NodeType.corner) {
-        final key = '_';
+        final key = '${node.x.round()}_${node.z.round()}';
         if (!renderedKeys.contains(key)) {
           final polePlacement = PolePlacement(
-            id: 'node_pole_',
+            id: 'node_pole_${node.id.value}',
             x: node.x,
             z: node.z,
             reason: node.type == NodeType.corner ? PoleReason.corner : PoleReason.manual,
@@ -267,7 +267,7 @@ class Mandap3DController extends ChangeNotifier {
           );
           registry.registerPole(
             PoleRenderEntity(
-              id: PoleRenderId('pole_node__'),
+              id: PoleRenderId('pole_node_${node.id.value}_${extraPoleIndex++}'),
               polePlacement: polePlacement,
               basePosition: v64.Vector3(node.x, 0.0, node.z),
               heightFeet: node.elevation > 0 ? node.elevation : mandapHeight,
@@ -320,6 +320,9 @@ class Mandap3DController extends ChangeNotifier {
 
   /// Creates a camera ray from screen touch position.
   v64.Ray createCameraRay(Offset localPos, Size viewportSize) {
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) {
+      return v64.Ray.originDirection(v64.Vector3.zero(), v64.Vector3(0.0, 0.0, -1.0));
+    }
     final cosElev = math.cos(cameraElevation);
     final sinElev = math.sin(cameraElevation);
     final cosAzim = math.cos(cameraAzimuth);
@@ -355,6 +358,9 @@ class Mandap3DController extends ChangeNotifier {
 
   /// Projects a 3D world point to 2D screen viewport position.
   Offset? worldToScreen(v64.Vector3 worldPoint, Size viewportSize) {
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) {
+      return null;
+    }
     final cosElev = math.cos(cameraElevation);
     final sinElev = math.sin(cameraElevation);
     final cosAzim = math.cos(cameraAzimuth);
@@ -380,7 +386,6 @@ class Mandap3DController extends ChangeNotifier {
       math.max(15000.0, cameraDistance * 4.0),
     );
 
-    final viewProj = projectionMatrix * viewMatrix;
     return CoordinateTransform.worldToScreen3D(
       worldPoint: worldPoint,
       viewportSize: viewportSize,

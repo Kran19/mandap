@@ -1,19 +1,23 @@
-import { cookies } from 'next/headers';
-import { ApiError } from '@/types';
+import { cache } from 'react';
+import { cookies, headers } from 'next/headers';
+import { ApiError, CurrentAdminUser } from '@/types';
 import {
   ADMIN_IDLE_TIMEOUT_MS,
   ADMIN_IDLE_TIMEOUT_SECONDS,
   ADMIN_LAST_ACTIVE_COOKIE,
+  decodeJwtPayload,
   getCachedRefreshedTokens,
+  hasConsistentJwtSubjects,
   hasValidUnexpiredJwtStructure,
   isAdminIdleExpired,
   isCookieSecure,
   isJwtExpiredOrExpiring,
   refreshSessionTokens,
+  signAdminLastActive,
+  verifyAdminLastActive,
 } from '@/lib/auth/session';
-
-// The server-side API_URL defaults to http://localhost:3000 but can be configured in .env
-const API_URL = process.env.API_URL || 'http://localhost:3000';
+import { extractClientForwardHeaders } from '@/lib/api/forward-headers';
+import { API_URL, hasActiveAdminRole } from '@/lib/api/config';
 
 export { ADMIN_IDLE_TIMEOUT_SECONDS, ADMIN_LAST_ACTIVE_COOKIE };
 
@@ -44,27 +48,48 @@ export async function clearAuthCookies() {
   }
 }
 
+function isReadOnlyCookieStoreError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /Cookies can only be modified|ReadonlyRequestCookies/i.test(msg);
+}
+
+async function getForwardedProto(): Promise<string | null> {
+  try {
+    return (await headers()).get('x-forwarded-proto');
+  } catch {
+    return null;
+  }
+}
+
 export async function setAuthCookies(
   accessToken: string,
   refreshToken: string,
   preserveLastActive = false,
 ) {
+  const isSecure = isCookieSecure(await getForwardedProto());
+  const subject =
+    decodeJwtPayload(accessToken)?.sub ?? decodeJwtPayload(refreshToken)?.sub;
+
+  let cookieMaxAge = ADMIN_IDLE_TIMEOUT_SECONDS;
+  let signedLastActive: string | null = null;
+
+  // Compute/verify HMAC cookies BEFORE mutating cookie store so missing secret fails fast
+  if (preserveLastActive) {
+    const cookieStore = await cookies();
+    const rawLastActive = cookieStore.get(ADMIN_LAST_ACTIVE_COOKIE)?.value;
+    const verifiedLastActive = await verifyAdminLastActive(rawLastActive, subject);
+    if (verifiedLastActive !== null) {
+      cookieMaxAge = Math.max(
+        1,
+        Math.ceil((ADMIN_IDLE_TIMEOUT_MS - (Date.now() - verifiedLastActive)) / 1000),
+      );
+    }
+  } else if (subject) {
+    signedLastActive = await signAdminLastActive(Date.now(), subject);
+  }
+
   try {
     const cookieStore = await cookies();
-    const isSecure = isCookieSecure();
-
-    let cookieMaxAge = ADMIN_IDLE_TIMEOUT_SECONDS;
-    if (preserveLastActive) {
-      const rawLastActive = cookieStore.get(ADMIN_LAST_ACTIVE_COOKIE)?.value;
-      const parsedLastActive = rawLastActive ? Number(rawLastActive) : NaN;
-      if (Number.isFinite(parsedLastActive) && parsedLastActive > 0) {
-        cookieMaxAge = Math.max(
-          1,
-          Math.ceil((ADMIN_IDLE_TIMEOUT_MS - (Date.now() - parsedLastActive)) / 1000),
-        );
-      }
-    }
-
     cookieStore.set('accessToken', accessToken, {
       httpOnly: true,
       secure: isSecure,
@@ -80,8 +105,8 @@ export async function setAuthCookies(
       maxAge: cookieMaxAge,
     });
 
-    if (!preserveLastActive) {
-      cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, String(Date.now()), {
+    if (signedLastActive !== null) {
+      cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, signedLastActive, {
         httpOnly: true,
         secure: isSecure,
         sameSite: 'lax',
@@ -89,77 +114,140 @@ export async function setAuthCookies(
         maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
       });
     }
-  } catch {
+  } catch (err) {
+    if (!isReadOnlyCookieStoreError(err)) {
+      throw err;
+    }
     // Server Components cannot mutate cookies directly (proxy.ts handles proactive refresh before SSR)
   }
 }
 
-export async function touchAdminSessionActivity() {
+export type HeartbeatResult = 'active' | 'unauthorized' | 'unavailable';
+
+async function getForwardedClientHeaders(): Promise<Record<string, string>> {
   try {
-    const cookieStore = await cookies();
-    const isSecure = isCookieSecure();
-    let accessToken = cookieStore.get('accessToken')?.value;
-    let refreshToken = cookieStore.get('refreshToken')?.value;
-    const rawLastActive = cookieStore.get(ADMIN_LAST_ACTIVE_COOKIE)?.value;
+    return extractClientForwardHeaders(await headers());
+  } catch {
+    return {};
+  }
+}
 
-    if (!accessToken && !refreshToken) return false;
-    if (
-      !hasValidUnexpiredJwtStructure(accessToken) &&
-      !hasValidUnexpiredJwtStructure(refreshToken)
-    ) {
-      await clearAuthCookies();
-      return false;
-    }
+export async function touchAdminSessionActivity(): Promise<HeartbeatResult> {
+  const cookieStore = await cookies();
+  const isSecure = isCookieSecure(await getForwardedProto());
+  let accessToken = cookieStore.get('accessToken')?.value;
+  let refreshToken = cookieStore.get('refreshToken')?.value;
+  const rawLastActive = cookieStore.get(ADMIN_LAST_ACTIVE_COOKIE)?.value;
 
-    if (isAdminIdleExpired(rawLastActive, refreshToken || accessToken)) {
-      await clearAuthCookies();
-      return false;
-    }
+  if (!accessToken && !refreshToken) return 'unauthorized';
+  if (
+    (!hasValidUnexpiredJwtStructure(accessToken) &&
+      !hasValidUnexpiredJwtStructure(refreshToken)) ||
+    !hasConsistentJwtSubjects(accessToken, refreshToken)
+  ) {
+    await clearAuthCookies();
+    return 'unauthorized';
+  }
 
-    // Proactively rotate tokens from this Route Handler (writable cookies) before SSR hits 401
-    if (refreshToken && isJwtExpiredOrExpiring(accessToken, 5 * 60 * 1000)) {
-      const { tokens, authRejected } = await refreshSessionTokens(refreshToken, API_URL);
-      if (tokens) {
-        accessToken = tokens.accessToken;
-        refreshToken = tokens.refreshToken;
-      } else if (authRejected || !hasValidUnexpiredJwtStructure(accessToken)) {
-        if (authRejected) {
-          await clearAuthCookies();
-        }
-        return false;
+  if (await isAdminIdleExpired(rawLastActive, refreshToken || accessToken)) {
+    await clearAuthCookies();
+    return 'unauthorized';
+  }
+
+  const forwardedHeaders = await getForwardedClientHeaders();
+
+  // Proactively rotate tokens from this Route Handler (writable cookies) before SSR hits 401
+  if (refreshToken && isJwtExpiredOrExpiring(accessToken, 5 * 60 * 1000)) {
+    const { tokens, authRejected } = await refreshSessionTokens(
+      refreshToken,
+      API_URL,
+      forwardedHeaders,
+    );
+    if (tokens) {
+      accessToken = tokens.accessToken;
+      refreshToken = tokens.refreshToken;
+      // Persist rotated tokens immediately so a subsequent transient /me outage never loses them
+      await setAuthCookies(accessToken, refreshToken, true);
+    } else if (authRejected || !hasValidUnexpiredJwtStructure(accessToken)) {
+      if (authRejected) {
+        await clearAuthCookies();
+        return 'unauthorized';
       }
+      return 'unavailable';
     }
+  }
 
-    cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, String(Date.now()), {
+  if (!accessToken) {
+    return 'unauthorized';
+  }
+
+  let meRes: Response;
+  try {
+    // Verify backend session revocation & active admin role before extending idle timeout
+    meRes = await fetch(`${API_URL}/api/v1/admin/me`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...forwardedHeaders,
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    return 'unavailable';
+  }
+
+  if (meRes.status === 401 || meRes.status === 403) {
+    await clearAuthCookies();
+    return 'unauthorized';
+  }
+  if (!meRes.ok) {
+    return 'unavailable';
+  }
+
+  const meData = (await meRes.json().catch(() => null)) as {
+    roles?: Array<{ isActive?: boolean }>;
+  } | null;
+  if (!hasActiveAdminRole(meData?.roles)) {
+    await clearAuthCookies();
+    return 'unauthorized';
+  }
+
+  const subject =
+    decodeJwtPayload(refreshToken)?.sub ?? decodeJwtPayload(accessToken)?.sub;
+  if (!subject) {
+    await clearAuthCookies();
+    return 'unauthorized';
+  }
+
+  const signedLastActive = await signAdminLastActive(Date.now(), subject);
+  cookieStore.set(ADMIN_LAST_ACTIVE_COOKIE, signedLastActive, {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+  });
+
+  if (accessToken) {
+    cookieStore.set('accessToken', accessToken, {
       httpOnly: true,
       secure: isSecure,
       sameSite: 'lax',
       path: '/',
       maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
     });
-
-    if (accessToken) {
-      cookieStore.set('accessToken', accessToken, {
-        httpOnly: true,
-        secure: isSecure,
-        sameSite: 'lax',
-        path: '/',
-        maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
-      });
-    }
-    if (refreshToken) {
-      cookieStore.set('refreshToken', refreshToken, {
-        httpOnly: true,
-        secure: isSecure,
-        sameSite: 'lax',
-        path: '/',
-        maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
-      });
-    }
-    return true;
-  } catch {
-    return false;
   }
+  if (refreshToken) {
+    cookieStore.set('refreshToken', refreshToken, {
+      httpOnly: true,
+      secure: isSecure,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: ADMIN_IDLE_TIMEOUT_SECONDS,
+    });
+  }
+  return 'active';
 }
 
 async function handleTokenRefresh(): Promise<string | null> {
@@ -168,7 +256,12 @@ async function handleTokenRefresh(): Promise<string | null> {
     return null;
   }
 
-  const { tokens, authRejected } = await refreshSessionTokens(refreshToken, API_URL);
+  const forwardedHeaders = await getForwardedClientHeaders();
+  const { tokens, authRejected } = await refreshSessionTokens(
+    refreshToken,
+    API_URL,
+    forwardedHeaders,
+  );
   if (!tokens) {
     if (authRejected) {
       await clearAuthCookies();
@@ -179,6 +272,10 @@ async function handleTokenRefresh(): Promise<string | null> {
   await setAuthCookies(tokens.accessToken, tokens.refreshToken, true);
   return tokens.accessToken;
 }
+
+export const getCurrentAdminUser = cache(async (): Promise<CurrentAdminUser> => {
+  return fetchApi<CurrentAdminUser>('/api/v1/admin/me');
+});
 
 export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   if (!endpoint.startsWith('/')) {
@@ -200,7 +297,10 @@ export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): 
     });
   }
 
-  if (isAdminIdleExpired(rawLastActive, refreshToken || token)) {
+  if (
+    !hasConsistentJwtSubjects(token, refreshToken) ||
+    (await isAdminIdleExpired(rawLastActive, refreshToken || token))
+  ) {
     throw new ApiException({
       status: 401,
       message: 'Session expired due to inactivity.',
@@ -220,31 +320,39 @@ export async function fetchApi<T>(endpoint: string, options: RequestInit = {}): 
     }
   }
 
-  const headers = {
+  let forwardedClientHeaders: Record<string, string> = {};
+  try {
+    forwardedClientHeaders = extractClientForwardHeaders(await headers());
+  } catch {
+    // Outside Next.js request context
+  }
+
+  const requestHeaders = {
     'Content-Type': 'application/json',
+    ...forwardedClientHeaders,
     ...(options.headers as Record<string, string>),
   } as Record<string, string>;
 
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    requestHeaders['Authorization'] = `Bearer ${token}`;
   }
 
   let res = await fetch(`${API_URL}${endpoint}`, {
     cache: 'no-store',
     signal: options.signal ?? AbortSignal.timeout(10_000),
     ...options,
-    headers,
+    headers: requestHeaders,
   });
 
   if (res.status === 401 && (token || refreshToken)) {
     const refreshedAccess = await handleTokenRefresh();
     if (refreshedAccess) {
-      headers['Authorization'] = `Bearer ${refreshedAccess}`;
+      requestHeaders['Authorization'] = `Bearer ${refreshedAccess}`;
       res = await fetch(`${API_URL}${endpoint}`, {
         cache: 'no-store',
         signal: options.signal ?? AbortSignal.timeout(10_000),
         ...options,
-        headers,
+        headers: requestHeaders,
       });
     }
   }

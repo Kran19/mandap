@@ -4,6 +4,7 @@ import '../infrastructure/auth_repository.dart';
 import '../../billing/infrastructure/billing_repository.dart';
 import '../../billing/domain/models/billing_pricing_config.dart';
 import '../../billing/domain/models/entitlement_result.dart';
+import '../../projects/infrastructure/local_project_store.dart';
 import '../domain/models/auth_user.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,6 +51,17 @@ class BootstrapCoordinator extends ChangeNotifier {
 
   String? _activePlanName;
   String? get activePlanName => _activePlanName;
+
+  Future<void>? _inFlightBootstrap;
+  int _inFlightBootstrapEpoch = 0;
+  int _sessionEpoch = 0;
+  DateTime? _lastServerValidatedAt;
+  static const String _lastAuthUserIdKey = 'last_authenticated_user_id';
+
+  String _istDateKey(DateTime dt) {
+    final ist = toIst(dt.toUtc());
+    return '${ist.year}-${ist.month}-${ist.day}';
+  }
 
   /// Indian Standard Time (IST = UTC+05:30) helper.
   static DateTime get nowIst {
@@ -107,19 +119,110 @@ class BootstrapCoordinator extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> bootstrap() async {
+  Future<void> bootstrap() {
+    if (_inFlightBootstrap != null && _inFlightBootstrapEpoch == _sessionEpoch) {
+      return _inFlightBootstrap!;
+    }
+    final epoch = _sessionEpoch;
+    _inFlightBootstrapEpoch = epoch;
+    late final Future<void> inFlight;
+    inFlight = _runBootstrap(epoch).whenComplete(() {
+      if (identical(_inFlightBootstrap, inFlight)) {
+        _inFlightBootstrap = null;
+      }
+    });
+    _inFlightBootstrap = inFlight;
+    return inFlight;
+  }
+
+  Future<void> revalidateIfStale({Duration maxAge = const Duration(minutes: 5)}) async {
+    if (_current.authState != AppAuthState.authenticated) return;
+    final lastCheck = _lastServerValidatedAt;
+    final now = DateTime.now();
+    final isStale = lastCheck == null ||
+        now.difference(lastCheck) >= maxAge ||
+        _istDateKey(now) != _istDateKey(lastCheck);
+    if (isStale) {
+      await bootstrap();
+    }
+  }
+
+  Future<void> _clearLocalUserData() async {
+    try {
+      await LocalProjectStore().clearAllLocalProjectData();
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final keys = prefs
+          .getKeys()
+          .where((k) =>
+              k.startsWith('autopay_') ||
+              k.startsWith('subscribed_') ||
+              k.startsWith('free_trial_') ||
+              k.startsWith('last_trial_popup_day_') ||
+              k.startsWith('user_registered_') ||
+              k == 'force_show_trial_popup' ||
+              k == 'cached_billing_config' ||
+              k == _lastAuthUserIdKey ||
+              k == 'user_name' ||
+              k == 'user_full_name' ||
+              k == 'user_phone' ||
+              k == 'mandap_active_org_id' ||
+              k.startsWith('mandap_proj_') ||
+              k.startsWith('mandap_layout_') ||
+              k.startsWith('mandap_meta_'))
+          .toList();
+      for (final k in keys) {
+        await prefs.remove(k);
+      }
+    } catch (_) {}
+  }
+
+  void _resetSessionStateSync() {
+    _sessionEpoch++;
+    _inFlightBootstrap = null;
+    _isFreeTrial = false;
+    _remainingFreeDays = 0;
+    _totalTrialDays = 15;
+    _activePlanName = null;
+    _billingConfig = null;
+    _lastServerValidatedAt = null;
+    _current = const BootstrapResult(
+      authState: AppAuthState.unauthenticated,
+      onboardingState: OnboardingState.blocked,
+      destination: AppDestination.login,
+    );
+    notifyListeners();
+  }
+
+  Future<void> handleSessionExpired() async {
+    _resetSessionStateSync();
+    await _clearLocalUserData();
+  }
+
+  Future<void> _runBootstrap(int epoch) async {
     SharedPreferences? prefs;
     try {
       prefs = await SharedPreferences.getInstance();
     } catch (_) {}
+    if (epoch != _sessionEpoch) return;
 
     await _loadBillingConfig(prefs);
+    if (epoch != _sessionEpoch) return;
 
     // 1. Session Restoration
     await authRepository.initialize();
+    if (epoch != _sessionEpoch) return;
     final token = await authRepository.getAccessToken();
+    if (epoch != _sessionEpoch) return;
 
     if (token == null) {
+      final prevUserId = prefs?.getString(_lastAuthUserIdKey);
+      if (prevUserId != null) {
+        await _clearLocalUserData();
+        if (epoch != _sessionEpoch) return;
+      }
+      _lastServerValidatedAt = null;
       _current = const BootstrapResult(
         authState: AppAuthState.unauthenticated,
         onboardingState: OnboardingState.blocked,
@@ -131,7 +234,9 @@ class BootstrapCoordinator extends ChangeNotifier {
 
     // 2. Resolve Auth User
     final user = await authRepository.getMe();
+    if (epoch != _sessionEpoch) return;
     if (user == null) {
+      _lastServerValidatedAt = null;
       _current = const BootstrapResult(
         authState: AppAuthState.authBlocked,
         onboardingState: OnboardingState.blocked,
@@ -141,8 +246,17 @@ class BootstrapCoordinator extends ChangeNotifier {
       return;
     }
 
+    final prevUserId = prefs?.getString(_lastAuthUserIdKey);
+    if (prevUserId != null && prevUserId != user.id) {
+      await _clearLocalUserData();
+      if (epoch != _sessionEpoch) return;
+    }
+    await prefs?.setString(_lastAuthUserIdKey, user.id);
+    if (epoch != _sessionEpoch) return;
+
     if (user.phone != null && user.phone!.isNotEmpty) {
       await prefs?.setString('user_phone', user.phone!);
+      if (epoch != _sessionEpoch) return;
     }
 
     // 3. Evaluate Verification State
@@ -179,6 +293,7 @@ class BootstrapCoordinator extends ChangeNotifier {
 
       if (user.organizationId != null) {
         serverEntitlement = await billingRepository.getEntitlement(user.organizationId!);
+        if (epoch != _sessionEpoch) return;
       }
 
       if (serverEntitlement != null) {
@@ -241,6 +356,9 @@ class BootstrapCoordinator extends ChangeNotifier {
       if (kDebugMode) debugPrint('Trial check error: $e');
     }
 
+    if (epoch != _sessionEpoch) return;
+    _lastServerValidatedAt = DateTime.now();
+
     if (!hasActiveAccess) {
       _current = BootstrapResult(
         authState: AppAuthState.authenticated,
@@ -297,44 +415,11 @@ class BootstrapCoordinator extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _resetSessionStateSync();
     try {
       await authRepository.logoutServer();
     } catch (_) {}
     await authRepository.clearTokens();
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final keys = prefs
-          .getKeys()
-          .where((k) =>
-              k.startsWith('autopay_') ||
-              k.startsWith('subscribed_') ||
-              k.startsWith('free_trial_') ||
-              k.startsWith('last_trial_popup_day_') ||
-              k.startsWith('user_registered_') ||
-              k == 'force_show_trial_popup' ||
-              k == 'cached_billing_config' ||
-              k == 'user_name' ||
-              k == 'user_full_name' ||
-              k == 'user_phone' ||
-              k == 'mandap_active_org_id' ||
-              k.startsWith('mandap_proj_') ||
-              k.startsWith('mandap_layout_') ||
-              k.startsWith('mandap_meta_'))
-          .toList();
-      for (final k in keys) {
-        await prefs.remove(k);
-      }
-    } catch (_) {}
-    _isFreeTrial = false;
-    _remainingFreeDays = 0;
-    _totalTrialDays = 15;
-    _activePlanName = null;
-    _billingConfig = null;
-    _current = const BootstrapResult(
-      authState: AppAuthState.unauthenticated,
-      onboardingState: OnboardingState.blocked,
-      destination: AppDestination.login,
-    );
-    notifyListeners();
+    await _clearLocalUserData();
   }
 }

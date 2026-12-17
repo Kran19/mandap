@@ -1,5 +1,5 @@
 import { Metadata } from 'next';
-import { fetchApi } from '@/lib/api/client';
+import { fetchApi, getCurrentAdminUser } from '@/lib/api/client';
 import { getErrorMessage } from '@/lib/errors';
 import { AppSettings, CurrentAdminUser } from '@/types';
 import SettingsForm from './SettingsForm';
@@ -15,7 +15,7 @@ export default async function SettingsPage() {
 
   try {
     const [meRes, settingsRes] = await Promise.all([
-      fetchApi<CurrentAdminUser>('/api/v1/admin/me'),
+      getCurrentAdminUser(),
       fetchApi<AppSettings>('/api/v1/admin/settings').catch(() => null),
     ]);
     user = meRes;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -88,5 +89,81 @@ void main() {
     expect(syncService.syncState.value, SyncState.CONFLICT);
     final meta = await store.getMetadata('proj_1');
     expect(meta?.syncState, SyncState.CONFLICT);
+  });
+
+  test('dispose during async operations does not throw use-after-dispose', () async {
+    const layout = MandapLayout(nodes: {}, edges: {});
+    final pendingFuture = syncService.onLayoutModified(layout, 'ver_1');
+    syncService.dispose();
+    await expectLater(pendingFuture, completes);
+    await expectLater(syncService.saveNow(), completes);
+  });
+
+  test('dispose during in-flight createVersion prevents clean metadata writeback', () async {
+    const layout = MandapLayout(nodes: {}, edges: {});
+    final completer = Completer<ProjectVersion>();
+    when(
+      () => versionRepo.createVersion(
+        'org_1',
+        'proj_1',
+        layoutData: any(named: 'layoutData'),
+        expectedCurrentVersionId: 'ver_1',
+      ),
+    ).thenAnswer((_) => completer.future);
+
+    await syncService.onLayoutModified(layout, 'ver_1');
+    final saveFuture = syncService.saveNow();
+    await Future<void>.delayed(Duration.zero);
+
+    syncService.dispose();
+    completer.complete(
+      ProjectVersion(
+        id: 'ver_2',
+        projectId: 'proj_1',
+        versionNumber: 2,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await saveFuture;
+
+    final meta = await store.getMetadata('proj_1');
+    expect(meta?.baseVersionId, isNot('ver_2'));
+  });
+
+  test('concurrent saveNow calls coalesce without duplicate createVersion requests', () async {
+    const layout = MandapLayout(nodes: {}, edges: {});
+    final completer = Completer<ProjectVersion>();
+    when(
+      () => versionRepo.createVersion(
+        'org_1',
+        'proj_1',
+        layoutData: any(named: 'layoutData'),
+        expectedCurrentVersionId: 'ver_1',
+      ),
+    ).thenAnswer((_) => completer.future);
+
+    await syncService.onLayoutModified(layout, 'ver_1');
+    final firstSave = syncService.saveNow();
+    final secondSave = syncService.saveNow();
+    await Future<void>.delayed(Duration.zero);
+
+    completer.complete(
+      ProjectVersion(
+        id: 'ver_2',
+        projectId: 'proj_1',
+        versionNumber: 2,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await Future.wait([firstSave, secondSave]);
+
+    verify(
+      () => versionRepo.createVersion(
+        'org_1',
+        'proj_1',
+        layoutData: any(named: 'layoutData'),
+        expectedCurrentVersionId: 'ver_1',
+      ),
+    ).called(1);
   });
 }

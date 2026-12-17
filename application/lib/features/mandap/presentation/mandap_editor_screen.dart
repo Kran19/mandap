@@ -129,6 +129,23 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
     // Load cached layout if available (for existing projects only)
     _loadLocalLayoutFast();
 
+    if (widget.projectId.isNotEmpty && widget.projectId != 'new') {
+      try {
+        final coordinator = context.read<BootstrapCoordinator>();
+        final orgId = coordinator.current.user?.organizationId;
+        final versionRepo = context.read<ProjectVersionRepository>();
+        if (orgId != null && orgId.isNotEmpty) {
+          _syncService = ProjectSyncService(
+            organizationId: orgId,
+            projectId: widget.projectId,
+            store: LocalProjectStore(),
+            versionRepo: versionRepo,
+          );
+          _syncService!.initialize();
+        }
+      } catch (_) {}
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadProjectData();
       _fitView(_canvasSize);
@@ -601,8 +618,6 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
       final finalZ = clampedZ.clamp(minZ, maxZ);
 
       controller.adjustCenterPosition(newX: finalX, newZ: finalZ);
-      controller3D.syncScene(controller.layout, controller.result);
-      setState(() {});
       return;
     }
 
@@ -627,6 +642,19 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
     try {
       final store = LocalProjectStore();
       await store.saveLayout(widget.projectId, controller.layout);
+      if (_syncService != null && widget.projectId.isNotEmpty && widget.projectId != 'new') {
+        final existingMeta = await store.getMetadata(widget.projectId);
+        await store.saveMetadata(
+          LocalProjectSyncMetadata(
+            projectId: widget.projectId,
+            baseVersionId: existingMeta?.baseVersionId ?? 'initial',
+            syncState: SyncState.DIRTY,
+            dirty: true,
+            lastSyncedAt: existingMeta?.lastSyncedAt,
+          ),
+        );
+        await _syncService!.saveNow();
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

@@ -30,6 +30,6 @@ USER node
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "const http = require('http'); http.get('http://127.0.0.1:' + (process.env.PORT || 5000) + '/api/v1/health/live', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1));"
+  CMD node -e "const http = require('http'); http.get('http://127.0.0.1:' + (process.env.PORT || 5000) + '/api/v1/health/ready', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1));"
 
 CMD ["node", "dist/main.js"]

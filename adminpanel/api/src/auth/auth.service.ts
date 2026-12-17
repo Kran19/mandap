@@ -12,10 +12,17 @@ import { encryptAadhaar } from '../utils/aadhaar-crypto.util.js';
 import { OtpService } from './otp.service.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
 import type { Redis } from 'ioredis';
+import { localRevocationFallback } from './token-revocation.store.js';
 
 export interface TokenPayload {
   sub: string;
+  jti?: string;
+  iat?: number;
+  exp?: number;
 }
+
+const DUMMY_ARGON2_HASH =
+  '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHR2YWx1ZTEyMw$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 const MAX_LOGIN_FAILURES = 10;
 const LOGIN_LOCK_WINDOW_SECONDS = 15 * 60;
@@ -197,6 +204,7 @@ export class AuthService {
     }
 
     if (!user || user.status !== UserStatus.ACTIVE) {
+      await argon2.verify(DUMMY_ARGON2_HASH, dto.password).catch(() => false);
       await this.recordFailedLogin(identifier);
       // Do not reveal whether account exists vs bad password/status
       throw new UnauthorizedException('Invalid credentials.');
@@ -265,10 +273,11 @@ export class AuthService {
   }
 
   async refresh(dto: RefreshDto) {
-    let payload: any;
+    let payload: TokenPayload;
     try {
       payload = this.jwtService.verify(dto.refreshToken, {
         secret: process.env.JWT_REFRESH_SECRET,
+        algorithms: ['HS256'],
       });
     } catch {
       throw new UnauthorizedException('Invalid refresh token.');
@@ -277,7 +286,7 @@ export class AuthService {
     const userId = payload.sub;
     const tokenHash = this.hashString(dto.refreshToken);
 
-    const session = await this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const found = await tx.refreshSession.findUnique({
         where: { tokenHash },
       });
@@ -287,11 +296,8 @@ export class AuthService {
       }
 
       if (found.revokedAt) {
-        await tx.refreshSession.updateMany({
-          where: { familyId: found.familyId, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
-        throw new UnauthorizedException('Token reuse detected. All sessions revoked.');
+        // Return sentinel so family revocation runs OUTSIDE the aborted transaction.
+        return { reuseDetected: true as const, familyId: found.familyId, userId: found.userId };
       }
 
       if (found.expiresAt < new Date()) {
@@ -304,11 +310,7 @@ export class AuthService {
       });
 
       if (claimed.count === 0) {
-        await tx.refreshSession.updateMany({
-          where: { familyId: found.familyId, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
-        throw new UnauthorizedException('Token reuse detected. All sessions revoked.');
+        return { reuseDetected: true as const, familyId: found.familyId, userId: found.userId };
       }
 
       const user = await tx.user.findUnique({ where: { id: userId } });
@@ -316,42 +318,97 @@ export class AuthService {
         throw new UnauthorizedException('User account is inactive.');
       }
 
-      return found;
+      return { reuseDetected: false as const, session: found };
     });
+
+    if (txResult.reuseDetected) {
+      await this.prisma.refreshSession.updateMany({
+        where: { familyId: txResult.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      await this.revokeAllUserAccessTokens(txResult.userId);
+      throw new UnauthorizedException('Token reuse detected. All sessions revoked.');
+    }
 
     // Generate new tokens and link to same family
-    return this.generateAuthResponse(userId, session.familyId);
+    return this.generateAuthResponse(userId, txResult.session.familyId);
   }
 
-  async logout(refreshToken: string) {
-    if (!refreshToken) return;
-    
-    const tokenHash = this.hashString(refreshToken);
-    await this.prisma.refreshSession.updateMany({
-      where: { tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+  async logout(refreshToken: string, accessToken?: string) {
+    if (refreshToken) {
+      const tokenHash = this.hashString(refreshToken);
+      await this.prisma.refreshSession.updateMany({
+        where: { tokenHash, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+
+    await this.revokeAccessToken(accessToken);
+  }
+
+  async revokeAccessToken(accessToken?: string): Promise<void> {
+    if (!accessToken) return;
+    try {
+      const payload = this.jwtService.verify<TokenPayload>(accessToken, {
+        secret: process.env.JWT_ACCESS_SECRET,
+        algorithms: ['HS256'],
+      });
+      if (payload?.jti && typeof payload.exp === 'number') {
+        const ttl = Math.ceil(payload.exp - Date.now() / 1000);
+        if (ttl > 0) {
+          localRevocationFallback.markJtiRevoked(payload.jti, ttl);
+          if (this.redis) {
+            await this.redis.set(`revoked_jti:${payload.jti}`, '1', 'EX', ttl);
+          }
+        }
+      }
+    } catch {
+      // Expired or invalid access token does not need blocklisting
+    }
+  }
+
+  async revokeAllUserAccessTokens(userId: string): Promise<void> {
+    if (!userId) return;
+    const cutoffSec = Math.floor(Date.now() / 1000);
+    localRevocationFallback.markUserTokensRevokedBefore(userId, cutoffSec, 86400);
+    if (!this.redis) return;
+    try {
+      // Access tokens live up to 15m (default); retain cutoff for 24h to cover custom expiries.
+      await this.redis.set(
+        `user_tokens_revoked_before:${userId}`,
+        String(cutoffSec),
+        'EX',
+        86400,
+      );
+    } catch {
+      // Best-effort revocation cache update (local fallback already recorded)
+    }
   }
 
   private async generateAuthResponse(userId: string, familyId?: string) {
-    const payload: TokenPayload = { sub: userId };
-
-    const accessToken = this.jwtService.sign(payload, {
+    const accessPayload: TokenPayload = { sub: userId, jti: crypto.randomUUID() };
+    const accessToken = this.jwtService.sign(accessPayload, {
       secret: process.env.JWT_ACCESS_SECRET,
       expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+      algorithm: 'HS256',
     } as any);
 
-    const refreshToken = this.jwtService.sign({ ...payload, jti: crypto.randomUUID() }, {
-      secret: process.env.JWT_REFRESH_SECRET,
-      expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
-    } as any);
+    const refreshToken = this.jwtService.sign(
+      { sub: userId, jti: crypto.randomUUID() },
+      {
+        secret: process.env.JWT_REFRESH_SECRET,
+        expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+        algorithm: 'HS256',
+      } as any,
+    );
 
     const tokenHash = this.hashString(refreshToken);
     const newFamilyId = familyId || crypto.randomUUID();
 
-    // 7 days from now
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7);
+    const decodedRefresh = this.jwtService.decode(refreshToken) as { exp?: number } | null;
+    const expiresAt = decodedRefresh?.exp
+      ? new Date(decodedRefresh.exp * 1000)
+      : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
     await this.prisma.refreshSession.create({
       data: {
@@ -483,11 +540,10 @@ export class AuthService {
   async forgotPasswordSendOtp(phone: string) {
     const cleanPhone = normalizePhone(phone);
     const user = await this.prisma.user.findUnique({ where: { phone: cleanPhone } });
-    if (!user) {
-      throw new BadRequestException('No account found with this phone number.');
-    }
-    if (user.status !== UserStatus.ACTIVE) {
-      throw new BadRequestException('Account is not active. Please contact support.');
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new BadRequestException(
+        'Unable to send OTP for this phone number. Please verify the number or contact support.',
+      );
     }
 
     const challengeId = await this.otpService.generateAndSendOtp(
@@ -537,6 +593,7 @@ export class AuthService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    await this.revokeAllUserAccessTokens(userId);
 
     return {
       success: true,

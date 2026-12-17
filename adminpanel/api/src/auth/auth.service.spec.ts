@@ -26,11 +26,16 @@ describe('AuthService', () => {
     },
     refreshSession: {
       create: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
     },
+    $transaction: vi.fn(),
   };
 
   const mockJwt = {
     sign: vi.fn(),
+    verify: vi.fn(),
+    decode: vi.fn(),
   };
 
   const mockOtp = {
@@ -151,6 +156,102 @@ describe('AuthService', () => {
 
       await expect(service.verifyLoginOtp('challenge_123', '123456')).rejects.toThrow(
         UnauthorizedException,
+      );
+    });
+  });
+
+  describe('refresh & revocation', () => {
+    it('should revoke entire token family outside transaction and invalidate user access tokens on reuse detection', async () => {
+      const mockRedis = {
+        get: vi.fn(),
+        set: vi.fn().mockResolvedValue('OK'),
+        incr: vi.fn(),
+        expire: vi.fn(),
+        del: vi.fn(),
+      };
+
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          AuthService,
+          { provide: PrismaService, useValue: mockPrisma },
+          { provide: JwtService, useValue: mockJwt },
+          { provide: OtpService, useValue: mockOtp },
+          { provide: REDIS_CLIENT, useValue: mockRedis },
+        ],
+      }).compile();
+
+      const authWithRedis = module.get<AuthService>(AuthService);
+      mockJwt.verify.mockReturnValue({ sub: 'u1', jti: 'jti-1' });
+      const txUpdateMany = vi.fn();
+      mockPrisma.$transaction.mockImplementation(async (cb: any) =>
+        cb({
+          refreshSession: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: 's1',
+              userId: 'u1',
+              familyId: 'fam-1',
+              revokedAt: new Date(),
+              expiresAt: new Date(Date.now() + 60_000),
+            }),
+            updateMany: txUpdateMany,
+          },
+          user: { findUnique: vi.fn() },
+        }),
+      );
+      mockPrisma.refreshSession.updateMany.mockResolvedValue({ count: 2 });
+
+      await expect(authWithRedis.refresh({ refreshToken: 'replayed-token' })).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      // Must NOT mutate inside the throwing transaction (which would roll back)
+      expect(txUpdateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.refreshSession.updateMany).toHaveBeenCalledWith({
+        where: { familyId: 'fam-1', revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'user_tokens_revoked_before:u1',
+        expect.any(String),
+        'EX',
+        86400,
+      );
+    });
+
+    it('should blocklist access token jti on logout', async () => {
+      const mockRedis = {
+        get: vi.fn(),
+        set: vi.fn().mockResolvedValue('OK'),
+        incr: vi.fn(),
+        expire: vi.fn(),
+        del: vi.fn(),
+      };
+
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          AuthService,
+          { provide: PrismaService, useValue: mockPrisma },
+          { provide: JwtService, useValue: mockJwt },
+          { provide: OtpService, useValue: mockOtp },
+          { provide: REDIS_CLIENT, useValue: mockRedis },
+        ],
+      }).compile();
+
+      const authWithRedis = module.get<AuthService>(AuthService);
+      mockPrisma.refreshSession.updateMany.mockResolvedValue({ count: 1 });
+      mockJwt.verify.mockReturnValue({
+        sub: 'u1',
+        jti: 'access-jti-1',
+        exp: Math.floor(Date.now() / 1000) + 300,
+      });
+
+      await authWithRedis.logout('refresh-tok', 'access-tok');
+
+      expect(mockRedis.set).toHaveBeenCalledWith(
+        'revoked_jti:access-jti-1',
+        '1',
+        'EX',
+        expect.any(Number),
       );
     });
   });

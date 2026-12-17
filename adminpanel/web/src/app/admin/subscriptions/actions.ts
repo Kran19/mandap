@@ -3,6 +3,7 @@
 import { fetchApi } from '@/lib/api/client';
 import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { assertSafeId } from '@/lib/validation/id';
+import { extendUserTrialSchema, parseActionInput } from '@/lib/validation/actions';
 import { revalidatePath } from 'next/cache';
 
 export async function extendSubscriptionAction(
@@ -17,14 +18,21 @@ export async function extendSubscriptionAction(
 ) {
   try {
     const safeSubscriptionId = assertSafeId(subscriptionId, 'subscription ID');
+    const validated = parseActionInput(extendUserTrialSchema, {
+      mode: options?.mode ?? 'add',
+      days,
+      exactEndDate: options?.exactEndDate,
+      status,
+      reason,
+    });
     await fetchApi(`/api/v1/admin/subscriptions/${safeSubscriptionId}/extend`, {
       method: 'POST',
       body: JSON.stringify({
-        mode: options?.mode ?? 'add',
-        days,
-        ...(options?.exactEndDate ? { exactEndDate: options.exactEndDate } : {}),
-        ...(status ? { status } : {}),
-        ...(reason ? { reason } : {}),
+        mode: validated.mode ?? 'add',
+        days: validated.days,
+        ...(validated.exactEndDate ? { exactEndDate: validated.exactEndDate } : {}),
+        ...(validated.status ? { status: validated.status } : {}),
+        ...(validated.reason ? { reason: validated.reason } : {}),
       }),
     });
 

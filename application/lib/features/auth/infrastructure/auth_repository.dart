@@ -62,13 +62,16 @@ abstract class AuthTokenProvider {
 }
 
 class AuthRepository implements AuthTokenProvider {
-  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+  );
 
   static const String _accessTokenKey = 'mandap_access_token';
   static const String _refreshTokenKey = 'mandap_refresh_token';
 
   SessionData _currentSession = const SessionData();
   Completer<bool>? _refreshCompleter;
+  VoidCallback? onSessionExpired;
 
   final String baseUrl;
 
@@ -97,13 +100,19 @@ class AuthRepository implements AuthTokenProvider {
 
   Future<void> logoutServer() async {
     final refresh = _currentSession.refreshToken;
-    if (refresh == null || refresh.isEmpty) return;
+    final access = _currentSession.accessToken;
+    if ((refresh == null || refresh.isEmpty) && (access == null || access.isEmpty)) {
+      return;
+    }
     try {
       await http
           .post(
             Uri.parse('$baseUrl/auth/logout'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'refreshToken': refresh}),
+            headers: {
+              'Content-Type': 'application/json',
+              if (access != null && access.isNotEmpty) 'Authorization': 'Bearer $access',
+            },
+            body: jsonEncode({'refreshToken': refresh ?? ''}),
           )
           .timeout(const Duration(seconds: 5));
     } catch (_) {}
@@ -142,6 +151,7 @@ class AuthRepository implements AuthTokenProvider {
       final currentRefresh = _currentSession.refreshToken;
       if (currentRefresh == null) {
         await clearTokens();
+        onSessionExpired?.call();
         completer.complete(false);
         return false;
       }
@@ -161,22 +171,40 @@ class AuthRepository implements AuthTokenProvider {
 
         if (response.statusCode == 201 || response.statusCode == 200) {
           final data = jsonDecode(response.body);
-          final newAccess = data['accessToken'];
-          final newRefresh = data['refreshToken'];
+          final newAccess = data is Map ? data['accessToken'] : null;
+          final newRefresh = data is Map ? data['refreshToken'] : null;
 
-          await saveTokens(newAccess, newRefresh ?? currentRefresh);
+          if (newAccess is! String ||
+              newAccess.isEmpty ||
+              (newRefresh != null && newRefresh is! String)) {
+            await clearTokens();
+            onSessionExpired?.call();
+            completer.complete(false);
+            return false;
+          }
+
+          final nextRefresh =
+              (newRefresh is String && newRefresh.isNotEmpty) ? newRefresh : currentRefresh;
+          await saveTokens(newAccess, nextRefresh);
           completer.complete(true);
           return true;
         }
+
+        if (response.statusCode == 401 || response.statusCode == 403) {
+          await clearTokens();
+          onSessionExpired?.call();
+          completer.complete(false);
+          return false;
+        }
+
+        // Transient 5xx / unexpected non-auth status: retain tokens for retry
+        completer.complete(false);
+        return false;
       } catch (_) {
         // Network/timeout error during refresh: retain tokens for retry
         completer.complete(false);
         return false;
       }
-
-      await clearTokens();
-      completer.complete(false);
-      return false;
     } finally {
       if (!completer.isCompleted) {
         completer.complete(false);

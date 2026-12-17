@@ -2,7 +2,7 @@ import { Injectable, Inject, BadRequestException, ForbiddenException, Logger } f
 import { PrismaService } from '../../prisma.service.js';
 import type { PaymentProvider } from '../providers/payment-provider.interface.js';
 import { SubscriptionsService } from './subscriptions.service.js';
-import { OrderStatus, PaymentStatus } from '@prisma/client';
+import { OrderStatus, PaymentStatus, SubscriptionStatus } from '@prisma/client';
 
 @Injectable()
 export class PaymentsService {
@@ -197,6 +197,11 @@ export class PaymentsService {
     if (!order) return;
 
     await this.prisma.$transaction(async (tx) => {
+      const lockedOrders = await tx.$queryRaw<Array<{ id: string; status: OrderStatus }>>`
+        SELECT id, status FROM "Order" WHERE id = ${order.id} FOR UPDATE
+      `;
+      const lockedOrderStatus = lockedOrders[0]?.status ?? order.status;
+
       const existingPayment = await tx.payment.findUnique({
         where: { providerPaymentId },
       });
@@ -228,6 +233,11 @@ export class PaymentsService {
         },
       });
 
+      if (lockedOrderStatus === OrderStatus.PAID) {
+        this.logger.warn(`Ignoring late payment.failed webhook for already PAID order ${order.id}`);
+        return;
+      }
+
       await tx.order.update({
         where: { id: order.id },
         data: { status: OrderStatus.FAILED },
@@ -245,6 +255,83 @@ export class PaymentsService {
         });
         if (activeSub) {
           await this.subscriptionsService.markPastDue(tx, activeSub.id);
+        }
+      }
+    });
+  }
+
+  async handleProviderRefund(
+    providerPaymentId: string,
+    providerRefundId: string,
+    refundAmountPaise?: number,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Payment" WHERE "providerPaymentId" = ${providerPaymentId} FOR UPDATE`;
+      }
+
+      const payment = await tx.payment.findUnique({
+        where: { providerPaymentId },
+      });
+      if (!payment) return;
+
+      const paymentPaise = Math.round(Number(payment.amount.toString()) * 100);
+      const effectivePaise =
+        typeof refundAmountPaise === 'number' && Number.isFinite(refundAmountPaise) && refundAmountPaise > 0
+          ? refundAmountPaise
+          : paymentPaise;
+
+      await tx.refund.upsert({
+        where: { providerRefundId },
+        create: {
+          paymentId: payment.id,
+          providerRefundId,
+          amount: effectivePaise / 100,
+          currency: payment.currency,
+          status: 'PROCESSED',
+          reason: 'Provider refund webhook',
+        },
+        update: {
+          status: 'PROCESSED',
+          amount: effectivePaise / 100,
+        },
+      });
+
+      const processedRefunds = await tx.refund.findMany({
+        where: { paymentId: payment.id, status: 'PROCESSED' },
+        select: { amount: true },
+      });
+      const totalProcessedPaise = processedRefunds.reduce(
+        (sum, r) => sum + Math.round(Number(r.amount.toString()) * 100),
+        0,
+      );
+
+      const newStatus =
+        totalProcessedPaise >= paymentPaise
+          ? PaymentStatus.REFUNDED
+          : PaymentStatus.PARTIALLY_REFUNDED;
+
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: { status: newStatus },
+      });
+
+      if (newStatus === PaymentStatus.REFUNDED) {
+        if (payment.orderId) {
+          await tx.order.update({
+            where: { id: payment.orderId },
+            data: { status: OrderStatus.REFUNDED },
+          });
+        }
+        const activeSub = await tx.subscription.findFirst({
+          where: {
+            organizationId: payment.organizationId,
+            status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING] },
+          },
+          orderBy: { updatedAt: 'desc' },
+        });
+        if (activeSub) {
+          await this.subscriptionsService.cancel(tx, activeSub.id);
         }
       }
     });

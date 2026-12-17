@@ -27,11 +27,25 @@ export function PaymentsClientTable({
   const [refundingId, setRefundingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
+  const getRemainingRefundableAmount = (p: AdminPaymentRow): number => {
+    const totalAmount = parseFloat(p.amount);
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) return 0;
+    const refundedSoFar = (p.refunds ?? [])
+      .filter((r) => r.status !== 'FAILED')
+      .reduce((sum, r) => {
+        const val = parseFloat(r.amount);
+        return sum + (Number.isFinite(val) ? val : 0);
+      }, 0);
+    return Math.max(0, Math.round((totalAmount - refundedSoFar) * 100) / 100);
+  };
+
   const handleRefund = async (p: AdminPaymentRow) => {
-    const amount = parseFloat(p.amount);
+    const remainingAmount = getRemainingRefundableAmount(p);
+    if (remainingAmount <= 0) return;
+    const isPartial = p.status === 'PARTIALLY_REFUNDED';
     const confirmed = await confirm({
-      title: 'Issue Full Refund',
-      message: `Issue a full refund of ${p.currency} ${amount} for payment ${p.providerPaymentId || p.id}? This cannot be reversed.`,
+      title: isPartial ? 'Issue Remaining Refund' : 'Issue Full Refund',
+      message: `Issue a refund of ${p.currency} ${remainingAmount} for payment ${p.providerPaymentId || p.id}? This cannot be reversed.`,
       confirmLabel: 'Issue Refund',
       cancelLabel: 'Cancel',
       tone: 'danger',
@@ -39,7 +53,7 @@ export function PaymentsClientTable({
     if (!confirmed) return;
     setRefundingId(p.id);
     setMsg(null);
-    const res = await createRefundAction(p.id, amount, 'Admin refund');
+    const res = await createRefundAction(p.id, remainingAmount, 'Admin refund');
     if (res?.error) {
       setMsg(res.error);
     } else {
@@ -101,19 +115,27 @@ export function PaymentsClientTable({
     {
       header: 'Actions',
       cellClassName: 'whitespace-nowrap',
-      cell: (p: AdminPaymentRow) =>
-        canRefund && (p.status === 'SUCCESSFUL' || p.status === 'PARTIALLY_REFUNDED') ? (
+      cell: (p: AdminPaymentRow) => {
+        const remainingAmount = getRemainingRefundableAmount(p);
+        return canRefund &&
+          (p.status === 'SUCCESSFUL' || p.status === 'PARTIALLY_REFUNDED') &&
+          remainingAmount > 0 ? (
           <button
             type="button"
             disabled={refundingId === p.id}
             onClick={() => handleRefund(p)}
             className="whitespace-nowrap text-xs font-semibold text-indigo-600 hover:text-indigo-900 disabled:opacity-50"
           >
-            {refundingId === p.id ? 'Refunding...' : 'Refund Full'}
+            {refundingId === p.id
+              ? 'Refunding...'
+              : p.status === 'PARTIALLY_REFUNDED'
+              ? 'Refund Remaining'
+              : 'Refund Full'}
           </button>
         ) : (
           <span className="text-xs text-gray-400">-</span>
-        ),
+        );
+      },
     },
   ];
 

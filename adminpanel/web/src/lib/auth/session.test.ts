@@ -5,6 +5,10 @@ import {
   isAdminIdleExpired,
   isJwtExpiredOrExpiring,
   refreshSessionTokens,
+  signAdminLastActive,
+  signClearSessionToken,
+  verifyAdminLastActive,
+  verifyClearSessionToken,
 } from './session';
 
 function makeJwt(payload: Record<string, unknown>): string {
@@ -18,7 +22,7 @@ describe('session token helpers', () => {
     vi.unstubAllGlobals();
   });
 
-  it('deduplicates concurrent refreshSessionTokens calls for the same refresh token', async () => {
+  it('deduplicates concurrent refreshSessionTokens calls and preserves authRejected', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -35,8 +39,30 @@ describe('session token helpers', () => {
     ]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(first.tokens).toEqual({ accessToken: 'new_access', refreshToken: 'new_refresh' });
-    expect(second.tokens).toEqual({ accessToken: 'new_access', refreshToken: 'new_refresh' });
+    expect(first).toEqual({
+      tokens: { accessToken: 'new_access', refreshToken: 'new_refresh' },
+      authRejected: false,
+    });
+    expect(second).toEqual({
+      tokens: { accessToken: 'new_access', refreshToken: 'new_refresh' },
+      authRejected: false,
+    });
+  });
+
+  it('propagates authRejected=false to co-waiters on transient 502 error', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const [first, second] = await Promise.all([
+      refreshSessionTokens('transient_fail_token', 'http://api:5000'),
+      refreshSessionTokens('transient_fail_token', 'http://api:5000'),
+    ]);
+
+    expect(first.authRejected).toBe(false);
+    expect(second.authRejected).toBe(false);
   });
 
   it('merges updated cookies safely into Cookie header string', () => {
@@ -59,9 +85,68 @@ describe('session token helpers', () => {
     expect(isJwtExpiredOrExpiring(validToken)).toBe(false);
   });
 
-  it('detects idle expiration from adminLastActive cookie and fails closed when missing', () => {
-    expect(isAdminIdleExpired(String(Date.now() - ADMIN_IDLE_TIMEOUT_MS - 1000))).toBe(true);
-    expect(isAdminIdleExpired(String(Date.now() - 1000))).toBe(false);
-    expect(isAdminIdleExpired(undefined, undefined)).toBe(true);
+  it('verifies HMAC-signed adminLastActive and rejects unsigned, future, or mismatched subject cookies', async () => {
+    const token = makeJwt({ sub: 'user-1', iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600 });
+    const recentSigned = await signAdminLastActive(Date.now() - 1000, 'user-1');
+    const expiredSigned = await signAdminLastActive(Date.now() - ADMIN_IDLE_TIMEOUT_MS - 1000, 'user-1');
+    const futureSigned = await signAdminLastActive(Date.now() + 3600_000, 'user-1');
+    const otherUserSigned = await signAdminLastActive(Date.now() - 1000, 'user-2');
+
+    expect(await isAdminIdleExpired(recentSigned, token)).toBe(false);
+    expect(await isAdminIdleExpired(expiredSigned, token)).toBe(true);
+    expect(await isAdminIdleExpired(futureSigned, token)).toBe(true);
+    expect(await isAdminIdleExpired(otherUserSigned, token)).toBe(true);
+    expect(await isAdminIdleExpired(String(Date.now()), token)).toBe(true);
+    expect(await isAdminIdleExpired(undefined, token)).toBe(true);
+    expect(await verifyAdminLastActive('9999999999999', 'user-1')).toBeNull();
+  });
+
+  it('signs and verifies short-lived clear-session tokens', async () => {
+    const valid = await signClearSessionToken(60_000);
+    expect(await verifyClearSessionToken(valid)).toBe(true);
+    expect(await verifyClearSessionToken(`${valid}tamper`)).toBe(false);
+
+    const expired = await signClearSessionToken(-1000);
+    expect(await verifyClearSessionToken(expired)).toBe(false);
+    expect(await verifyClearSessionToken(null)).toBe(false);
+  });
+
+  it('throws in production when ADMIN_SESSION_SECRET is missing and forwards client headers on refresh', async () => {
+    const origNodeEnv = process.env.NODE_ENV;
+    const origSessionSecret = process.env.ADMIN_SESSION_SECRET;
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+      delete process.env.ADMIN_SESSION_SECRET;
+      await expect(signAdminLastActive(Date.now(), 'user-1')).rejects.toThrow(
+        'ADMIN_SESSION_SECRET',
+      );
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = origNodeEnv;
+      if (origSessionSecret !== undefined) {
+        process.env.ADMIN_SESSION_SECRET = origSessionSecret;
+      } else {
+        delete process.env.ADMIN_SESSION_SECRET;
+      }
+    }
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ accessToken: 'a2', refreshToken: 'r2' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await refreshSessionTokens('refresh_with_headers_1', 'http://api:5000', {
+      'X-Forwarded-For': '203.0.113.10',
+      'User-Agent': 'TestAgent/1.0',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api:5000/api/v1/auth/refresh',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'X-Forwarded-For': '203.0.113.10',
+          'User-Agent': 'TestAgent/1.0',
+        }),
+      }),
+    );
   });
 });

@@ -327,7 +327,7 @@ class _TrussBoundaryPlannerScreenState extends State<TrussBoundaryPlannerScreen>
           borderRadius: BorderRadius.circular(30),
           border: Border.all(color: const Color(0xFF06B6D4), width: 1.5), // Cyan glowing border
           boxShadow: [
-            BoxShadow(color: Colors.black.withOpacity(0.35), blurRadius: 10, offset: const Offset(0, 4)),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 4)),
           ],
         ),
         child: Row(
@@ -361,7 +361,7 @@ class _TrussBoundaryPlannerScreenState extends State<TrussBoundaryPlannerScreen>
         borderRadius: BorderRadius.circular(28),
         border: Border.all(color: const Color(0xFFE2E8F0), width: 1),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.18), blurRadius: 12, offset: const Offset(2, 4)),
+          BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 12, offset: const Offset(2, 4)),
         ],
       ),
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -884,9 +884,9 @@ class _TrussBoundaryPlannerScreenState extends State<TrussBoundaryPlannerScreen>
   Widget _buildHowCalculatedCard() {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFF1E3A5F).withOpacity(0.4),
+        color: const Color(0xFF1E3A5F).withValues(alpha: 0.4),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF38BDF8).withOpacity(0.4)),
+        border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.4)),
       ),
       padding: const EdgeInsets.all(14),
       child: const Column(

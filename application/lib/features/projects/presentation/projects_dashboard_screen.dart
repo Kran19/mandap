@@ -1,8 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
-import 'package:http/http.dart' as http;
 import 'package:google_fonts/google_fonts.dart';
 import '../../auth/application/bootstrap_coordinator.dart';
 import '../../../core/presentation/responsive_layout.dart';
@@ -62,23 +62,18 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
     final coordinator = context.read<BootstrapCoordinator>();
     final user = coordinator.current.user;
     final entitlement = coordinator.current.entitlement;
-    final token = await coordinator.authRepository.getAccessToken();
-    if (token == null || user?.organizationId == null) return;
+    if (user?.organizationId == null) return;
     final apiClient = context.read<ApiClient>();
     try {
-      final orgResp = await http.get(
-        Uri.parse('${apiClient.baseUrl}/organizations/${user!.organizationId}'),
-        headers: {'Authorization': 'Bearer $token'},
+      final orgResp = await apiClient.get(
+        '/organizations/${Uri.encodeComponent(user!.organizationId!)}',
       );
       if (orgResp.statusCode == 200 && mounted) {
         final data = jsonDecode(orgResp.body);
         setState(() => _orgName = data['name'] ?? user.organizationId);
       }
       if (entitlement?.planId != null) {
-        final planResp = await http.get(
-          Uri.parse('${apiClient.baseUrl}/billing/plans'),
-          headers: {'Authorization': 'Bearer $token'},
-        );
+        final planResp = await apiClient.get('/billing/plans');
         if (planResp.statusCode == 200 && mounted) {
           final plans = jsonDecode(planResp.body) as List;
           final plan = plans.firstWhere(
@@ -115,9 +110,10 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
         );
         if (mounted) context.go('/editor?projectId=${project.id}');
       } catch (e) {
+        if (kDebugMode) debugPrint('Failed to create project: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('Failed to create project: $e'),
+            content: const Text('Failed to create project. Please try again.'),
             backgroundColor: Colors.red.shade700,
             behavior: SnackBarBehavior.floating,
           ));
@@ -269,9 +265,9 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
-                          color: statusColor.withOpacity(0.15),
+                          color: statusColor.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: statusColor.withOpacity(0.4)),
+                          border: Border.all(color: statusColor.withValues(alpha: 0.4)),
                         ),
                         child: Text(statusText,
                             style: TextStyle(
@@ -360,9 +356,9 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
                               width: 80,
                               height: 80,
                               decoration: BoxDecoration(
-                                color: const Color(0xFF8B5CF6).withOpacity(0.1),
+                                color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(24),
-                                border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.3)),
+                                border: Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.3)),
                               ),
                               child: const Icon(Icons.add_rounded, size: 40, color: Color(0xFF8B5CF6)),
                             ),
@@ -463,10 +459,10 @@ class _ProjectCardState extends State<_ProjectCard> {
             color: const Color(0xFF16161D),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: _isHovered && isActive ? colors[0].withOpacity(0.5) : Colors.white10,
+              color: _isHovered && isActive ? colors[0].withValues(alpha: 0.5) : Colors.white10,
             ),
             boxShadow: _isHovered && isActive
-                ? [BoxShadow(color: colors[0].withOpacity(0.2), blurRadius: 20, offset: const Offset(0, 8))]
+                ? [BoxShadow(color: colors[0].withValues(alpha: 0.2), blurRadius: 20, offset: const Offset(0, 8))]
                 : [],
           ),
           child: Column(
@@ -514,9 +510,10 @@ class _ProjectCardState extends State<_ProjectCard> {
                               await LocalProjectStore().deleteProjectState(widget.project.id);
                               widget.onDelete();
                             } catch (e) {
+                              if (kDebugMode) debugPrint('Failed to delete project: $e');
                               if (context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                  content: Text('Failed to delete project: $e'),
+                                  content: const Text('Failed to delete project. Please try again.'),
                                   backgroundColor: Colors.red.shade700,
                                 ));
                               }
@@ -525,7 +522,7 @@ class _ProjectCardState extends State<_ProjectCard> {
                           child: Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.55),
+                              color: Colors.black.withValues(alpha: 0.55),
                               shape: BoxShape.circle,
                               border: Border.all(color: Colors.white24, width: 1),
                             ),
@@ -560,9 +557,9 @@ class _ProjectCardState extends State<_ProjectCard> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                           decoration: BoxDecoration(
-                            color: Colors.red.withOpacity(0.1),
+                            color: Colors.red.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.red.withOpacity(0.3)),
+                            border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
                           ),
                           child: const Text('ARCHIVED',
                               style: TextStyle(
@@ -603,7 +600,7 @@ class _CreateButton extends StatelessWidget {
         gradient: const LinearGradient(colors: [Color(0xFF8B5CF6), Color(0xFF6366F1)]),
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-          BoxShadow(color: const Color(0xFF8B5CF6).withOpacity(0.35), blurRadius: 16, offset: const Offset(0, 4))
+          BoxShadow(color: const Color(0xFF8B5CF6).withValues(alpha: 0.35), blurRadius: 16, offset: const Offset(0, 4))
         ],
       ),
       child: Material(
@@ -669,13 +666,13 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           decoration: BoxDecoration(
             color: widget.isActive
-                ? const Color(0xFF8B5CF6).withOpacity(0.12)
+                ? const Color(0xFF8B5CF6).withValues(alpha: 0.12)
                 : _hovered
-                    ? Colors.white.withOpacity(0.05)
+                    ? Colors.white.withValues(alpha: 0.05)
                     : Colors.transparent,
             borderRadius: BorderRadius.circular(10),
             border: widget.isActive
-                ? Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.25))
+                ? Border.all(color: const Color(0xFF8B5CF6).withValues(alpha: 0.25))
                 : null,
           ),
           child: Row(children: [
@@ -819,7 +816,7 @@ class SettingsDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFF8B5CF6).withOpacity(0.1),
+                color: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(Icons.settings_rounded, color: Color(0xFF8B5CF6), size: 20),
@@ -840,7 +837,7 @@ class SettingsDialog extends StatelessWidget {
             child: TextButton(
               onPressed: () => Navigator.pop(context),
               style: TextButton.styleFrom(
-                backgroundColor: const Color(0xFF8B5CF6).withOpacity(0.1),
+                backgroundColor: const Color(0xFF8B5CF6).withValues(alpha: 0.1),
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               ),
@@ -905,7 +902,7 @@ class _DeleteConfirmationDialog extends StatelessWidget {
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: Colors.red.withOpacity(0.1),
+                color: Colors.red.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 32),

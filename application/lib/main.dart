@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -63,10 +64,12 @@ class MandapApp extends StatelessWidget {
         ),
         ChangeNotifierProvider<BootstrapCoordinator>(
           create: (context) {
+            final authRepo = context.read<AuthRepository>();
             final coordinator = BootstrapCoordinator(
-              authRepository: context.read<AuthRepository>(),
+              authRepository: authRepo,
               billingRepository: context.read<BillingRepository>(),
             );
+            authRepo.onSessionExpired = () => coordinator.handleSessionExpired();
             coordinator.bootstrap();
             return coordinator;
           },
@@ -90,11 +93,33 @@ class _MandapRouterApp extends StatefulWidget {
   State<_MandapRouterApp> createState() => _MandapRouterAppState();
 }
 
-class _MandapRouterAppState extends State<_MandapRouterApp> {
+class _MandapRouterAppState extends State<_MandapRouterApp>
+    with WidgetsBindingObserver {
   late final _router = AppRouter.createRouter(context.read<BootstrapCoordinator>());
+  Timer? _revalidateTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _revalidateTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (mounted) {
+        context.read<BootstrapCoordinator>().revalidateIfStale();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<BootstrapCoordinator>().revalidateIfStale();
+    }
+  }
 
   @override
   void dispose() {
+    _revalidateTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
   }

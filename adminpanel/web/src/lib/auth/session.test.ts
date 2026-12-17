@@ -101,14 +101,19 @@ describe('session token helpers', () => {
     expect(await verifyAdminLastActive('9999999999999', 'user-1')).toBeNull();
   });
 
-  it('signs and verifies short-lived clear-session tokens', async () => {
-    const valid = await signClearSessionToken(60_000);
-    expect(await verifyClearSessionToken(valid)).toBe(true);
-    expect(await verifyClearSessionToken(`${valid}tamper`)).toBe(false);
+  it('signs and verifies short-lived subject-bound clear-session tokens', async () => {
+    const validAnon = await signClearSessionToken(undefined, 60_000);
+    expect(await verifyClearSessionToken(validAnon)).toBe(true);
+    expect(await verifyClearSessionToken(`${validAnon}tamper`)).toBe(false);
 
-    const expired = await signClearSessionToken(-1000);
-    expect(await verifyClearSessionToken(expired)).toBe(false);
-    expect(await verifyClearSessionToken(null)).toBe(false);
+    const bound = await signClearSessionToken('admin-1', 60_000);
+    expect(await verifyClearSessionToken(bound, 'admin-1')).toBe(true);
+    expect(await verifyClearSessionToken(bound, 'admin-2')).toBe(false);
+    expect(await verifyClearSessionToken(bound)).toBe(false);
+
+    const expired = await signClearSessionToken('admin-1', -1000);
+    expect(await verifyClearSessionToken(expired, 'admin-1')).toBe(false);
+    expect(await verifyClearSessionToken(null, 'admin-1')).toBe(false);
   });
 
   it('throws in production when ADMIN_SESSION_SECRET is missing and forwards client headers on refresh', async () => {

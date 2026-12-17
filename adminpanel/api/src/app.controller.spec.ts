@@ -15,8 +15,11 @@ describe('AppController', () => {
   });
 
   describe('root', () => {
-    it('should return "Hello World!"', () => {
-      expect(appController.getHello()).toBe('Hello World!');
+    it('should return service status payload', () => {
+      expect(appController.getHello()).toMatchObject({
+        service: 'MANDAP API',
+        status: 'online',
+      });
     });
   });
 });

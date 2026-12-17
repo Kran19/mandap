@@ -11,6 +11,7 @@ import {
   resetUserTrialClaim,
 } from './actions';
 import { CalendarPlus, Sparkles, UserCog, RotateCcw, Save } from 'lucide-react';
+import { getErrorMessage } from '@/lib/errors';
 import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 
 export default function UserActions({ user, plans = [] }: { user: User; plans?: Plan[] }) {
@@ -28,7 +29,7 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
   const [phone, setPhone] = useState(user.phone || '');
   const [email, setEmail] = useState(user.email || '');
   const [gender, setGender] = useState(user.gender || '');
-  const [aadhaarNumber, setAadhaarNumber] = useState(user.aadhaarNumber || '');
+  const [aadhaarNumber, setAadhaarNumber] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [mobileVerified, setMobileVerified] = useState(Boolean(user.mobileVerifiedAt));
   const [emailVerified, setEmailVerified] = useState(Boolean(user.emailVerifiedAt));
@@ -59,7 +60,7 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
         phone,
         email,
         gender,
-        aadhaarNumber,
+        ...(aadhaarNumber.trim() ? { aadhaarNumber: aadhaarNumber.trim() } : {}),
         mobileVerified,
         emailVerified,
         identityVerified,
@@ -68,12 +69,13 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
       if (res?.error) {
         setError(res.error);
       } else {
+        setAadhaarNumber('');
         setNewPassword('');
         setSuccessMsg('User details & verification status updated successfully.');
         router.refresh();
       }
-    } catch (e: any) {
-      setError(e.message || 'Failed to save user details.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Failed to save user details.'));
     } finally {
       setIsSavingProfile(false);
     }
@@ -125,8 +127,8 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
         setReason('');
         router.refresh();
       }
-    } catch (e: any) {
-      setError(e.message || 'Failed to update subscription/trial.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Failed to update subscription/trial.'));
     } finally {
       setIsExtending(false);
     }
@@ -151,8 +153,8 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
         setSuccessMsg('Trial eligibility claim records cleared.');
         router.refresh();
       }
-    } catch (e: any) {
-      setError(e.message || 'Failed to reset trial claim.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Failed to reset trial claim.'));
     } finally {
       setIsResettingClaim(false);
     }
@@ -182,8 +184,8 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
         setSuccessMsg(`Account status updated to ${newStatus}.`);
         router.refresh();
       }
-    } catch (e: any) {
-      setError(e.message || 'An unexpected error occurred.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e));
     } finally {
       setIsSubmitting(false);
     }
@@ -215,8 +217,8 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
       } else {
         router.push('/admin/users');
       }
-    } catch (e: any) {
-      setError(e.message || 'An unexpected error occurred.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e));
       setIsDeleting(false);
     }
   };
@@ -310,7 +312,7 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
               type="text"
               value={aadhaarNumber}
               onChange={(e) => setAadhaarNumber(e.target.value)}
-              placeholder="Optional"
+              placeholder={user.aadhaarNumber || 'Enter new ID to update'}
               className="w-full rounded-md border border-gray-300 px-2.5 py-1.5 text-sm font-mono"
             />
           </div>
@@ -414,7 +416,7 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
             <label className="block text-xs font-medium text-gray-700 mb-1">Operation</label>
             <select
               value={subMode}
-              onChange={(e) => setSubMode(e.target.value as any)}
+              onChange={(e) => setSubMode(e.target.value as 'add' | 'set_days' | 'set_end_date' | 'set_status')}
               className="block w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm"
             >
               <option value="add">Add Days (+)</option>
@@ -463,7 +465,7 @@ export default function UserActions({ user, plans = [] }: { user: User; plans?: 
             <label className="block text-xs font-medium text-gray-700 mb-1">Set Status</label>
             <select
               value={targetType}
-              onChange={(e) => setTargetType(e.target.value as any)}
+              onChange={(e) => setTargetType(e.target.value as 'TRIALING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED')}
               className="block w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm"
             >
               <option value="TRIALING">Free Trial (TRIALING)</option>

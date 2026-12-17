@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse, User } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { UsersClientTable } from './client-table';
@@ -32,11 +33,11 @@ export default async function UsersPage({
     if (trialFilter && trialFilter !== 'ALL') query.set('trialFilter', trialFilter);
 
     response = await fetchApi<PaginatedResponse<User>>(`/api/v1/admin/users?${query.toString()}`);
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = 'You do not have permission to view users.';
     } else {
-      errorMsg = error.message || 'Failed to load users.';
+      errorMsg = getErrorMessage(error, 'Failed to load users.');
     }
   }
 

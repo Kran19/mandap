@@ -115,7 +115,14 @@ export class AdminRolesService {
 
     const where: any = {};
     if (search) {
-      where.name = { contains: search, mode: 'insensitive' };
+      const normalizedSearch = search.trim().toUpperCase();
+      const matchingRoles = Object.values(AdminRole).filter((roleName) =>
+        roleName.includes(normalizedSearch),
+      );
+      where.OR = [
+        ...(matchingRoles.length > 0 ? [{ name: { in: matchingRoles } }] : []),
+        { description: { contains: search.trim(), mode: 'insensitive' } },
+      ];
     }
 
     const [data, total] = await Promise.all([
@@ -146,6 +153,7 @@ export class AdminRolesService {
   }
 
   async createRole(actorUserId: string, dto: AdminCreateRoleDto) {
+    await this.requireSuperAdmin(actorUserId);
     const existing = await this.prisma.adminRoleModel.findUnique({
       // Wait, name is AdminRole enum in prisma. We must be careful if we allow custom roles, 
       // but the schema uses enum AdminRole! So we can only create if it's a valid enum value 
@@ -161,13 +169,19 @@ export class AdminRolesService {
       throw new BadRequestException('Invalid role name, must match AdminRole enum.');
     }
 
+    const validPermissions = new Set<string>(Object.values(AdminPermissions));
+    const uniquePermissions = Array.from(new Set(dto.permissions));
+    if (uniquePermissions.some((p) => !validPermissions.has(p))) {
+      throw new BadRequestException('Invalid permission action specified.');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const role = await tx.adminRoleModel.create({
         data: {
           name: dto.name as AdminRole,
           description: dto.description,
           permissions: {
-            create: dto.permissions.map(p => ({ action: p })),
+            create: uniquePermissions.map((p) => ({ action: p })),
           },
         },
         include: { permissions: true },
@@ -179,6 +193,7 @@ export class AdminRolesService {
   }
 
   async updateRole(actorUserId: string, roleId: string, dto: AdminUpdateRoleDto) {
+    await this.requireSuperAdmin(actorUserId);
     const role = await this.prisma.adminRoleModel.findUnique({
       where: { id: roleId },
       include: { permissions: true },
@@ -201,10 +216,16 @@ export class AdminRolesService {
       if (dto.isActive !== undefined) updateData.isActive = dto.isActive;
 
       if (dto.permissions) {
+        const validPermissions = new Set<string>(Object.values(AdminPermissions));
+        const uniquePermissions = Array.from(new Set(dto.permissions));
+        if (uniquePermissions.some((p) => !validPermissions.has(p))) {
+          throw new BadRequestException('Invalid permission action specified.');
+        }
+
         // Delete all old and recreate
         await tx.adminPermission.deleteMany({ where: { roleId } });
         updateData.permissions = {
-          create: dto.permissions.map(p => ({ action: p })),
+          create: uniquePermissions.map((p) => ({ action: p })),
         };
       }
 

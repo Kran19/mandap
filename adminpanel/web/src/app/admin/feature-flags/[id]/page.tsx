@@ -2,6 +2,8 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { FeatureFlag } from '@/types';
 import { ArrowLeft } from 'lucide-react';
 import FeatureFlagForm from './FeatureFlagForm';
@@ -16,20 +18,26 @@ export default async function FeatureFlagDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'feature flag ID');
+  } catch {
+    notFound();
+  }
   
   let featureFlag: FeatureFlag | null = null;
   let errorMsg = null;
 
   try {
-    featureFlag = await fetchApi<FeatureFlag>(`/api/v1/admin/feature-flags/${id}`);
-  } catch (error: any) {
-    if (error.status === 404) {
+    featureFlag = await fetchApi<FeatureFlag>(`/api/v1/admin/feature-flags/${safeId}`);
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = "You do not have permission to view this feature flag.";
     } else {
-      errorMsg = error.message || "Failed to load feature flag.";
+      errorMsg = getErrorMessage(error, "Failed to load feature flag.");
     }
   }
 

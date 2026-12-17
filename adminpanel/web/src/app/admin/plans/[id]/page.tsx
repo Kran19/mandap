@@ -2,6 +2,8 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { Plan } from '@/types';
 import { ArrowLeft } from 'lucide-react';
 import PlanForm from './PlanForm';
@@ -16,20 +18,26 @@ export default async function PlanDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'plan ID');
+  } catch {
+    notFound();
+  }
   
   let plan: Plan | null = null;
   let errorMsg = null;
 
   try {
-    plan = await fetchApi<Plan>(`/api/v1/admin/plans/${id}`);
-  } catch (error: any) {
-    if (error.status === 404) {
+    plan = await fetchApi<Plan>(`/api/v1/admin/plans/${safeId}`);
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = "You do not have permission to view this plan.";
     } else {
-      errorMsg = error.message || "Failed to load plan.";
+      errorMsg = getErrorMessage(error, "Failed to load plan.");
     }
   }
 

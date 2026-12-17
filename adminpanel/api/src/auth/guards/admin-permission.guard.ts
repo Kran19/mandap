@@ -16,10 +16,6 @@ export class AdminPermissionGuard implements CanActivate {
       context.getClass(),
     ]);
 
-    if (!requiredPermissions || requiredPermissions.length === 0) {
-      return true; // No permissions required
-    }
-
     const request = context.switchToHttp().getRequest();
     const user = request.user;
 
@@ -27,7 +23,7 @@ export class AdminPermissionGuard implements CanActivate {
       return false; // Not authenticated or user inactive
     }
 
-    // Lookup admin membership -> role -> permissions
+    // Always verify active admin membership & role (fail-closed)
     const membership = await this.prisma.adminMembership.findUnique({
       where: { userId: user.id },
       include: {
@@ -47,17 +43,16 @@ export class AdminPermissionGuard implements CanActivate {
       throw new ForbiddenException('Admin role is missing or inactive.');
     }
 
+    if (!requiredPermissions || requiredPermissions.length === 0) {
+      return true;
+    }
+
     // Super Admin has unrestricted access to all admin operations
     if (membership.role.name === AdminRole.SUPER_ADMIN || (membership.role.name as string) === 'SUPER_ADMIN') {
       return true;
     }
 
     const userPermissions = membership.role.permissions.map(p => p.action);
-    
-    // Wildcard permission grants all
-    if (userPermissions.includes('*') || userPermissions.includes('ALL')) {
-      return true;
-    }
 
     // Check if the user has ALL required permissions for this route
     const hasAllPermissions = requiredPermissions.every(p => userPermissions.includes(p));

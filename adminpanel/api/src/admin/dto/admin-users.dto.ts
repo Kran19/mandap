@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -39,6 +40,7 @@ export class AdminCreateUserDto {
 
   @IsString()
   @MinLength(8)
+  @MaxLength(64)
   password!: string;
 
   @IsOptional()
@@ -105,6 +107,7 @@ export class AdminUpdateUserDto {
   @IsOptional()
   @IsString()
   @MinLength(8)
+  @MaxLength(64)
   newPassword?: string;
 
   @IsOptional()

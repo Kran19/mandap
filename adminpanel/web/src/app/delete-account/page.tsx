@@ -9,17 +9,33 @@ export default function DeleteAccountPage() {
   const [reason, setReason] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email && !phone) return;
 
     setLoading(true);
-    // Simulate submission delay
-    setTimeout(() => {
-      setLoading(false);
+    setSubmitError(null);
+    try {
+      const res = await fetch('/api/delete-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, phone, reason }),
+      });
+
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => null)) as { message?: string } | null;
+        setSubmitError(errData?.message || 'Unable to submit deletion request. Please try again.');
+        return;
+      }
+
       setSubmitted(true);
-    }, 1000);
+    } catch {
+      setSubmitError('Network error while submitting request. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -185,6 +201,12 @@ export default function DeleteAccountPage() {
                     className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-slate-100 placeholder-slate-600 focus:outline-none focus:border-amber-500/80 text-sm transition-all resize-none"
                   />
                 </div>
+
+                {submitError && (
+                  <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-950/40 text-xs text-rose-300">
+                    {submitError}
+                  </div>
+                )}
 
                 <button
                   type="submit"

@@ -199,30 +199,23 @@ export class SubscriptionsService {
     }
 
     if (existingClaim) {
-      // If already claimed for this organization or user, ensure subscription is active and return
-      let existingSub = await tx.subscription.findFirst({
-        where: { organizationId: trialSetup.organizationId }
-      });
-      if (!existingSub) {
-        const now = new Date();
-        const trialEndsAt = addIstCalendarDays(now, effectiveTrialDays);
-        existingSub = await tx.subscription.create({
-          data: {
-            organizationId: trialSetup.organizationId,
-            planId: trialSetup.planId,
-            provider: 'RAZORPAY',
-            providerSubscriptionId: providerSubscriptionId,
-            status: SubscriptionStatus.TRIALING,
-            currentPeriodStart: getIstMidnightUtc(now),
-            currentPeriodEnd: trialEndsAt,
-          },
+      if (existingClaim.organizationId === trialSetup.organizationId) {
+        const existingSub = await tx.subscription.findFirst({
+          where: { organizationId: trialSetup.organizationId },
         });
+        if (existingSub) {
+          await tx.trialSetup.update({
+            where: { id: trialSetup.id },
+            data: { status: 'ESTABLISHED' },
+          });
+          return existingSub;
+        }
       }
       await tx.trialSetup.update({
         where: { id: trialSetup.id },
-        data: { status: 'ESTABLISHED' },
+        data: { status: 'ABANDONED' },
       });
-      return existingSub;
+      throw new ConflictException('Free trial has already been claimed.');
     }
 
     const now = new Date();

@@ -45,21 +45,61 @@ import type { Redis } from 'ioredis';
         CORS_ORIGINS: Joi.string().allow('').optional(),
         REDIS_URL: Joi.string().allow('').optional(),
         REDIS_PASSWORD: Joi.string().allow('').optional(),
-        TRIAL_HMAC_SECRET: Joi.string().allow('').optional(),
-        ALLOW_TEST_OTP_BYPASS: Joi.string().valid('true', 'false').allow('').optional(),
-        TEST_OTP_PHONES: Joi.string().allow('').optional(),
-        RESEND_API_KEY: Joi.string().allow('').optional(),
-        EMAIL_FROM: Joi.string().allow('').optional(),
-        REQUIRE_STRICT_ENV: Joi.string().valid('true', 'false').allow('').optional(),
-        DLT_USERNAME: Joi.when('REQUIRE_STRICT_ENV', {
-          is: 'true',
+        TRIAL_HMAC_SECRET: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(16).required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
+        AADHAAR_ENCRYPTION_KEY: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(16).required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
+        RAZORPAY_KEY_ID: Joi.when('NODE_ENV', {
+          is: 'production',
           then: Joi.string().min(1).required(),
           otherwise: Joi.string().allow('').optional(),
         }),
-        DLT_APIKEY: Joi.when('REQUIRE_STRICT_ENV', {
-          is: 'true',
+        RAZORPAY_KEY_SECRET: Joi.when('NODE_ENV', {
+          is: 'production',
           then: Joi.string().min(1).required(),
           otherwise: Joi.string().allow('').optional(),
+        }),
+        RAZORPAY_WEBHOOK_SECRET: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(1).required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
+        ALLOW_TEST_OTP_BYPASS: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().valid('false', '').optional(),
+          otherwise: Joi.string().valid('true', 'false').allow('').optional(),
+        }),
+        TEST_OTP_PHONES: Joi.string().allow('').optional(),
+        RESEND_API_KEY: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(1).required(),
+          otherwise: Joi.string().allow('').optional(),
+        }),
+        EMAIL_FROM: Joi.string().allow('').optional(),
+        REQUIRE_STRICT_ENV: Joi.string().valid('true', 'false').allow('').optional(),
+        DLT_USERNAME: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(1).required(),
+          otherwise: Joi.when('REQUIRE_STRICT_ENV', {
+            is: 'true',
+            then: Joi.string().min(1).required(),
+            otherwise: Joi.string().allow('').optional(),
+          }),
+        }),
+        DLT_APIKEY: Joi.when('NODE_ENV', {
+          is: 'production',
+          then: Joi.string().min(1).required(),
+          otherwise: Joi.when('REQUIRE_STRICT_ENV', {
+            is: 'true',
+            then: Joi.string().min(1).required(),
+            otherwise: Joi.string().allow('').optional(),
+          }),
         }),
       }),
     }),
@@ -70,7 +110,17 @@ import type { Redis } from 'ioredis';
       pinoHttp: {
         level: process.env.NODE_ENV !== 'production' ? 'debug' : 'info',
         transport: process.env.NODE_ENV !== 'production' ? { target: 'pino-pretty' } : undefined,
-        genReqId: (req) => req.headers['x-request-id'] || randomUUID(),
+        redact: {
+          paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+          censor: '[REDACTED]',
+        },
+        genReqId: (req) => {
+          const headerId = req.headers['x-request-id'];
+          if (typeof headerId === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(headerId)) {
+            return headerId;
+          }
+          return randomUUID();
+        },
       },
     }),
     ThrottlerModule.forRootAsync({

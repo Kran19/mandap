@@ -61,7 +61,7 @@ export default function Sidebar({ user, open, setOpen }: SidebarProps) {
     { name: 'Feature Flags', href: '/admin/feature-flags', icon: Flag, permission: AdminPermissions.FEATURE_FLAGS_READ },
     { name: 'Usage Metrics', href: '/admin/usage', icon: Activity, permission: AdminPermissions.USAGE_READ },
     { name: 'Roles', href: '/admin/roles', icon: Shield, permission: AdminPermissions.ROLES_READ },
-    { name: 'Permissions', href: '/admin/permissions', icon: Key, permission: AdminPermissions.ROLES_READ },
+    { name: 'Permissions', href: '/admin/permissions', icon: Key, permission: AdminPermissions.PERMISSIONS_READ },
     { name: 'Audit Logs', href: '/admin/audit-logs', icon: Activity, permission: AdminPermissions.AUDIT_LOGS_READ },
   ];
 

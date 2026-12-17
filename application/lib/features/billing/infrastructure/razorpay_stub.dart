@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class RazorpayCheckoutServiceImpl {
@@ -13,13 +14,29 @@ class RazorpayCheckoutServiceImpl {
     required Map<String, String> prefill,
     required Map<String, dynamic> notes,
   }) async {
+    if (!kDebugMode) {
+      if (context != null) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Checkout Unavailable'),
+            content: const Text(
+              'Native mobile payment gateway is not enabled in this build. Please complete payment via web checkout or install the official Razorpay release build.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        );
+      }
+      return null;
+    }
+
     if (context == null) {
-      return {
-        'authorized': true,
-        'platform': 'native',
-        if (orderId != null) 'razorpay_order_id': orderId,
-        'razorpay_payment_id': 'pay_test_${DateTime.now().millisecondsSinceEpoch}',
-      };
+      return null;
     }
 
     return await showModalBottomSheet<Map<String, dynamic>?>(
@@ -99,7 +116,9 @@ class _RazorpayMobileCheckoutSheetState extends State<_RazorpayMobileCheckoutShe
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final contactNumber = widget.prefill['contact'] ?? '+91 73831 98428';
+    final contactNumber = (widget.prefill['contact'] ?? '').trim().isNotEmpty
+        ? widget.prefill['contact']!
+        : 'Test User';
     final amountRupees = (widget.amount / 100).toStringAsFixed(0);
 
     return Container(

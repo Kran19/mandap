@@ -30,14 +30,38 @@ export function decodeJwtPayload(token: string | undefined): DecodedJwtPayload |
   }
 }
 
+export function isCookieSecure(forwardedProto?: string | null): boolean {
+  if (process.env.HTTPS_ENABLED === 'true') return true;
+  if (process.env.HTTPS_ENABLED === 'false') return false;
+  if (forwardedProto === 'https') return true;
+  return process.env.NODE_ENV === 'production';
+}
+
 export function isJwtExpiredOrExpiring(
   token: string | undefined,
   bufferMs: number = 0,
 ): boolean {
   const payload = decodeJwtPayload(token);
   if (!payload) return true;
-  if (typeof payload.exp !== 'number') return false;
+  if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return true;
   return payload.exp * 1000 - bufferMs <= Date.now();
+}
+
+export function isAdminIdleExpired(
+  rawLastActive: string | undefined,
+  fallbackToken?: string,
+): boolean {
+  if (rawLastActive) {
+    const lastActiveMs = Number(rawLastActive);
+    if (!Number.isFinite(lastActiveMs)) return true;
+    return Date.now() - lastActiveMs > ADMIN_IDLE_TIMEOUT_MS;
+  }
+
+  const payload = decodeJwtPayload(fallbackToken);
+  if (payload && typeof payload.iat === 'number' && Number.isFinite(payload.iat)) {
+    return Date.now() - payload.iat * 1000 > ADMIN_IDLE_TIMEOUT_MS;
+  }
+  return true;
 }
 
 export function hasValidUnexpiredJwtStructure(token: string | undefined): boolean {
@@ -49,6 +73,16 @@ export function hasValidUnexpiredJwtStructure(token: string | undefined): boolea
 const inflightRefreshes = new Map<string, Promise<RefreshedTokenPair | null>>();
 const recentRefreshResults = new Map<string, { tokens: RefreshedTokenPair; cachedAt: number }>();
 const RECENT_REFRESH_CACHE_MS = 15_000;
+
+export function invalidateCachedRefreshToken(oldRefreshToken: string | undefined): void {
+  if (!oldRefreshToken) return;
+  recentRefreshResults.delete(oldRefreshToken);
+  for (const [key, entry] of recentRefreshResults.entries()) {
+    if (entry.tokens.refreshToken === oldRefreshToken) {
+      recentRefreshResults.delete(key);
+    }
+  }
+}
 
 export function getCachedRefreshedTokens(oldRefreshToken: string): RefreshedTokenPair | null {
   const cached = recentRefreshResults.get(oldRefreshToken);
@@ -87,6 +121,7 @@ export async function refreshSessionTokens(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
         cache: 'no-store',
+        signal: AbortSignal.timeout(8_000),
       });
 
       if (!res.ok) {
@@ -113,6 +148,11 @@ export async function refreshSessionTokens(
           if (now - entry.cachedAt > RECENT_REFRESH_CACHE_MS) {
             recentRefreshResults.delete(k);
           }
+        }
+        while (recentRefreshResults.size > 500) {
+          const oldestKey = recentRefreshResults.keys().next().value;
+          if (oldestKey === undefined) break;
+          recentRefreshResults.delete(oldestKey);
         }
       }
       return tokens;

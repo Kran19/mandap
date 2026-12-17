@@ -9,10 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default async function NewRolePage() {
-  let allPermissions: any[] = [];
+  let allPermissions: Array<{ action: string }> = [];
   try {
-    allPermissions = await fetchApi<any[]>('/api/v1/admin/permissions');
-  } catch (e) {
+    allPermissions = await fetchApi<Array<{ action: string }>>('/api/v1/admin/permissions');
+  } catch {
     //
   }
 

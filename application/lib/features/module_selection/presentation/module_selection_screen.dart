@@ -147,6 +147,7 @@ class _ModuleSelectionScreenState extends State<ModuleSelectionScreen> {
               child: Image.asset(
                 'assets/images/background.png',
                 fit: BoxFit.cover,
+                cacheWidth: 900,
                 errorBuilder: (_, __, ___) => const SizedBox.shrink(),
               ),
             ),
@@ -193,6 +194,7 @@ class _ModuleSelectionScreenState extends State<ModuleSelectionScreen> {
                             width: 38,
                             height: 38,
                             fit: BoxFit.contain,
+                            cacheWidth: 96,
                             errorBuilder: (_, __, ___) => Container(
                               padding: const EdgeInsets.all(6),
                               decoration: BoxDecoration(
@@ -759,6 +761,7 @@ class _ModuleSelectionScreenState extends State<ModuleSelectionScreen> {
                     child: Image.asset(
                       imagePath,
                       fit: BoxFit.cover,
+                      cacheWidth: 128,
                       errorBuilder: (_, __, ___) => Icon(Icons.apps_rounded, color: accentColor, size: 28),
                     ),
                   ),

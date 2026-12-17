@@ -218,45 +218,27 @@ class BootstrapCoordinator extends ChangeNotifier {
             _totalTrialDays = 0;
             await prefs?.setBool('subscribed_$uId', true);
           }
-        } else if (serverEntitlement.subscriptionStatus == null) {
-          final fallback = await _resolveOfflineTrialFallback(
-            prefs: prefs,
-            uId: uId,
-            now: now,
-            requireStartMarker: true,
-            defaultDays: configuredDefaultTrialDays,
-          );
-          hasActiveAccess = fallback;
         } else {
-          final localSubscribed = prefs?.getBool('subscribed_$uId') ??
-              prefs?.getBool('autopay_subscribed_$uId') ??
-              false;
-          if (localSubscribed) {
-            hasActiveAccess = true;
-            _isFreeTrial = false;
-            _remainingFreeDays = 0;
-          } else {
-            hasActiveAccess = false;
-            _isFreeTrial = false;
-            _remainingFreeDays = 0;
-            _totalTrialDays = serverEntitlement.totalTrialDays > 0
-                ? serverEntitlement.totalTrialDays
-                : configuredDefaultTrialDays;
-            await prefs?.setString(
-                'free_trial_end_$uId', now.subtract(const Duration(seconds: 1)).toIso8601String());
-          }
+          // Server explicitly rejected entitlement OR returned null subscriptionStatus: fail closed
+          hasActiveAccess = false;
+          _isFreeTrial = false;
+          _remainingFreeDays = 0;
+          _totalTrialDays = serverEntitlement.totalTrialDays > 0
+              ? serverEntitlement.totalTrialDays
+              : configuredDefaultTrialDays;
+          await prefs?.remove('subscribed_$uId');
+          await prefs?.remove('autopay_subscribed_$uId');
+          await prefs?.setString(
+              'free_trial_end_$uId', now.subtract(const Duration(seconds: 1)).toIso8601String());
         }
       } else {
-        hasActiveAccess = await _resolveOfflineTrialFallback(
-          prefs: prefs,
-          uId: uId,
-          now: now,
-          requireStartMarker: false,
-          defaultDays: configuredDefaultTrialDays,
-        );
+        // Server unavailable/unverified: fail closed (never trust client-local trial dates)
+        hasActiveAccess = false;
+        _isFreeTrial = false;
+        _remainingFreeDays = 0;
       }
     } catch (e) {
-      debugPrint('Trial check error: $e');
+      if (kDebugMode) debugPrint('Trial check error: $e');
     }
 
     if (!hasActiveAccess) {
@@ -281,55 +263,8 @@ class BootstrapCoordinator extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> _resolveOfflineTrialFallback({
-    required SharedPreferences? prefs,
-    required String uId,
-    required DateTime now,
-    required bool requireStartMarker,
-    int defaultDays = 15,
-  }) async {
-    final isSubscribed = prefs?.getBool('subscribed_$uId') ??
-        prefs?.getBool('autopay_subscribed_$uId') ??
-        prefs?.getBool('autopay_15day_trial_active_$uId') ??
-        false;
-    if (isSubscribed) {
-      _isFreeTrial = false;
-      _remainingFreeDays = 0;
-      return true;
-    }
-
-    DateTime? endDate;
-    final startStr = prefs?.getString('free_trial_start_$uId');
-    final endStr = prefs?.getString('free_trial_end_$uId');
-    if (endStr != null && (!requireStartMarker || startStr != null)) {
-      endDate = DateTime.tryParse(endStr);
-    }
-
-    if (endDate == null) {
-      final startDate = (startStr != null ? DateTime.tryParse(startStr) : null) ?? now;
-      final startIst = toIst(startDate);
-      final startCal = DateTime(startIst.year, startIst.month, startIst.day);
-      endDate = startCal.add(Duration(days: defaultDays));
-      await prefs?.setString('free_trial_start_$uId', startIst.toIso8601String());
-      await prefs?.setString('free_trial_end_$uId', endDate.toIso8601String());
-      await prefs?.setInt('free_trial_total_$uId', defaultDays);
-    }
-
-    final remaining = computeRemainingIstDays(endDate, now);
-    if (remaining > 0) {
-      _isFreeTrial = true;
-      _remainingFreeDays = remaining;
-      final cachedTotal = prefs?.getInt('free_trial_total_$uId') ?? defaultDays;
-      _totalTrialDays = cachedTotal >= remaining ? cachedTotal : remaining;
-      return true;
-    }
-
-    _isFreeTrial = false;
-    _remainingFreeDays = 0;
-    return false;
-  }
-
   Future<void> resetTrialForTesting() async {
+    if (!kDebugMode) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final keys = prefs
@@ -345,6 +280,7 @@ class BootstrapCoordinator extends ChangeNotifier {
   }
 
   Future<void> expireTrialForTesting() async {
+    if (!kDebugMode) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final uId = current.user?.id ?? 'current';
@@ -361,14 +297,39 @@ class BootstrapCoordinator extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    try {
+      await authRepository.logoutServer();
+    } catch (_) {}
     await authRepository.clearTokens();
     try {
       final prefs = await SharedPreferences.getInstance();
-      final keys = prefs.getKeys().where((k) => k.startsWith('autopay_')).toList();
+      final keys = prefs
+          .getKeys()
+          .where((k) =>
+              k.startsWith('autopay_') ||
+              k.startsWith('subscribed_') ||
+              k.startsWith('free_trial_') ||
+              k.startsWith('last_trial_popup_day_') ||
+              k.startsWith('user_registered_') ||
+              k == 'force_show_trial_popup' ||
+              k == 'cached_billing_config' ||
+              k == 'user_name' ||
+              k == 'user_full_name' ||
+              k == 'user_phone' ||
+              k == 'mandap_active_org_id' ||
+              k.startsWith('mandap_proj_') ||
+              k.startsWith('mandap_layout_') ||
+              k.startsWith('mandap_meta_'))
+          .toList();
       for (final k in keys) {
         await prefs.remove(k);
       }
     } catch (_) {}
+    _isFreeTrial = false;
+    _remainingFreeDays = 0;
+    _totalTrialDays = 15;
+    _activePlanName = null;
+    _billingConfig = null;
     _current = const BootstrapResult(
       authState: AppAuthState.unauthenticated,
       onboardingState: OnboardingState.blocked,

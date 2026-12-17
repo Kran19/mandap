@@ -2,6 +2,8 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { Project } from '@/types';
 import { ArrowLeft } from 'lucide-react';
 
@@ -15,20 +17,26 @@ export default async function ProjectDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'project ID');
+  } catch {
+    notFound();
+  }
   
   let project: Project | null = null;
   let errorMsg = null;
 
   try {
-    project = await fetchApi<Project>(`/api/v1/admin/projects/${id}`);
-  } catch (error: any) {
-    if (error.status === 404) {
+    project = await fetchApi<Project>(`/api/v1/admin/projects/${safeId}`);
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = "You do not have permission to view this project.";
     } else {
-      errorMsg = error.message || "Failed to load project.";
+      errorMsg = getErrorMessage(error, "Failed to load project.");
     }
   }
 

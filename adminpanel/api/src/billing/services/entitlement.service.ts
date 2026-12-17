@@ -2,7 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma.service.js';
 import { SubscriptionsService } from './subscriptions.service.js';
 import { AppSettingsService } from './app-settings.service.js';
-import { MembershipRole, SubscriptionStatus } from '@prisma/client';
+import { SubscriptionStatus } from '@prisma/client';
 import {
   DEFAULT_FREE_TRIAL_DAYS,
   resolveSubscriptionSummary,
@@ -14,7 +14,7 @@ export class EntitlementService {
     private prisma: PrismaService,
     private subscriptionsService: SubscriptionsService,
     @Optional() private readonly appSettingsService?: AppSettingsService,
-  ) {}
+  ) { }
 
   /**
    * Retrieves the active subscription, handling lazy expiration of ended TRIALING/ACTIVE
@@ -68,10 +68,16 @@ export class EntitlementService {
 
   async getLimit(organizationId: string, limitKey: string): Promise<number | null> {
     const sub = await this.getValidSubscription(organizationId);
-    if (!sub) return 1000;
+    if (!sub) {
+      const access = await this.getApplicationAccess(organizationId);
+      if (!access.applicationAccess) {
+        return 0;
+      }
+      return 100;
+    }
 
     const limit = sub.plan.limits.find((l) => l.key === limitKey);
-    return limit ? limit.value : 1000;
+    return limit ? limit.value : 100;
   }
 
   async getApplicationAccess(organizationId: string) {
@@ -131,13 +137,13 @@ export class EntitlementService {
     }
 
     // No subscription record exists yet: fall back to the complimentary free trial
-    // anchored to the organization owner's registration date in IST.
+    // ONLY if neither the owner nor this organization has any prior trial claim/subscription.
     const ownerMember = await this.prisma.organizationMember.findFirst({
       where: { organizationId },
       orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
       include: {
-        user: { select: { createdAt: true } },
-        organization: { select: { name: true } },
+        user: { select: { id: true, createdAt: true } },
+        organization: { select: { name: true, createdAt: true } },
       },
     });
 
@@ -155,8 +161,51 @@ export class EntitlementService {
       };
     }
 
+    const ownerUserId = (ownerMember as { userId?: string }).userId ?? ownerMember.user.id;
+    const priorClaim = ownerUserId && typeof this.prisma.trialClaim?.findFirst === 'function'
+      ? await this.prisma.trialClaim.findFirst({
+          where: { OR: [{ userId: ownerUserId }, { organizationId }] },
+          select: { id: true },
+        })
+      : null;
+    const priorOwnerOrgSub = ownerUserId && typeof this.prisma.subscription?.findFirst === 'function'
+      ? await this.prisma.subscription.findFirst({
+          where: {
+            organization: {
+              members: {
+                some: {
+                  userId: ownerUserId,
+                  role: 'OWNER',
+                },
+              },
+            },
+          },
+          select: { id: true },
+        })
+      : null;
+
+    if (priorClaim || priorOwnerOrgSub) {
+      return {
+        applicationAccess: false,
+        subscriptionStatus: SubscriptionStatus.EXPIRED,
+        planId: null,
+        planName: null,
+        currentPeriodEndsAt: null,
+        isFreeTrial: false,
+        remainingTrialDays: 0,
+        totalTrialDays: defaultFreeTrialDays,
+        reason: 'TRIAL_EXPIRED',
+      };
+    }
+
+    const orgCreatedAt = ownerMember.organization?.createdAt;
+    const effectiveCreatedAt =
+      orgCreatedAt && orgCreatedAt.getTime() < ownerMember.user.createdAt.getTime()
+        ? orgCreatedAt
+        : ownerMember.user.createdAt;
+
     const summary = resolveSubscriptionSummary({
-      userCreatedAt: ownerMember.user.createdAt,
+      userCreatedAt: effectiveCreatedAt,
       organizationId,
       organizationName: ownerMember.organization?.name ?? null,
       defaultFreeTrialDays,

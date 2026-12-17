@@ -10,6 +10,8 @@ import * as crypto from 'crypto';
 
 import { SubscriptionsService } from '../services/subscriptions.service.js';
 import { AppSettingsService } from '../services/app-settings.service.js';
+import { Throttle } from '@nestjs/throttler';
+import { decryptAadhaar } from '../../utils/aadhaar-crypto.util.js';
 
 export class SetupTrialDto {
   @IsString()
@@ -41,6 +43,7 @@ export class TrialController {
   @Post(':organizationId/setup')
   @UseGuards(OrgRoleGuard)
   @RequireOrgRole(MembershipRole.OWNER)
+  @Throttle({ default: { limit: 5, ttl: 900000 } })
   async setupTrial(
     @Request() req: any,
     @Param('organizationId') organizationId: string,
@@ -55,9 +58,9 @@ export class TrialController {
         throw new BadRequestException('User not found');
       }
 
-      // Check basic prereqs: user must have phone or email
-      if (!user.phone && !user.email) {
-        throw new BadRequestException('Contact verification required');
+      // Check basic prereqs: user must have verified phone or email
+      if (!user.mobileVerifiedAt && !user.emailVerifiedAt) {
+        throw new BadRequestException('Please verify your phone or email first.');
       }
 
       // 1. Idempotency Check (allow genuine network retries before eligibility rejection)
@@ -86,10 +89,12 @@ export class TrialController {
         throw new ConflictException('Previous request failed or is still processing');
       }
 
-      // 2. Normalize and hash
+      // 2. Normalize and hash (prefer server-stored identity over client-supplied reference)
       const emailNormalizedHash = user.email ? this.trialEligibility.hashIdentity(this.trialEligibility.normalizeEmail(user.email)) : null;
       const mobileNormalizedHash = user.phone ? this.trialEligibility.hashIdentity(this.trialEligibility.normalizeMobile(user.phone)) : null;
-      const identityReferenceHash = identityReference ? this.trialEligibility.hashIdentity(identityReference) : null;
+      const serverIdentity = decryptAadhaar(user.aadhaarNumber);
+      const effectiveIdentityRef = serverIdentity || identityReference;
+      const identityReferenceHash = effectiveIdentityRef ? this.trialEligibility.hashIdentity(effectiveIdentityRef) : null;
 
       // 3. Enforce Trial Eligibility (Anti-Abuse)
       const eligibility = await this.trialEligibility.checkEligibility(
@@ -113,7 +118,33 @@ export class TrialController {
       throw new BadRequestException('Invalid plan');
     }
 
-    // 5. Create Pending TrialSetup using configured trial duration
+    const activePendingSetup = await this.prisma.trialSetup.findFirst({
+      where: {
+        organizationId,
+        status: 'PENDING',
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (activePendingSetup) {
+      throw new ConflictException('A trial setup is already in progress for this organization.');
+    }
+
+    // 5. Reserve idempotency record BEFORE calling external payment provider
+    const idempotencyExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await this.prisma.idempotencyRecord.create({
+      data: {
+        organizationId,
+        userId,
+        endpoint,
+        idempotencyKey,
+        requestHash,
+        status: 'PENDING',
+        expiresAt: idempotencyExpiresAt,
+      },
+    });
+
+    // 6. Create Pending TrialSetup using configured trial duration
     const defaultTrialDays = await this.appSettingsService.getDefaultFreeTrialDays();
     const effectiveTrialDays =
       plan.trialDays && plan.trialDays > 0 ? plan.trialDays : defaultTrialDays;
@@ -127,18 +158,34 @@ export class TrialController {
 
     let providerSubscription;
     const providerPlanId = plan.monthlyProviderPlanId || 'plan_mock_monthly';
-    if (this.paymentProvider?.createSubscription) {
-      providerSubscription = await this.paymentProvider.createSubscription({
-        planId: providerPlanId,
-        totalCount: 1200, // 100 years
-        startAt: trialStartAt,
-      });
-    } else {
-      providerSubscription = {
-        id: 'sub_mock_' + crypto.randomBytes(6).toString('hex'),
-        status: 'created',
-        startAt: trialStartAt,
-      };
+    try {
+      if (this.paymentProvider?.createSubscription) {
+        providerSubscription = await this.paymentProvider.createSubscription({
+          planId: providerPlanId,
+          totalCount: 1200, // 100 years
+          startAt: trialStartAt,
+        });
+      } else {
+        providerSubscription = {
+          id: 'sub_mock_' + crypto.randomBytes(6).toString('hex'),
+          status: 'created',
+          startAt: trialStartAt,
+        };
+      }
+    } catch (providerErr) {
+      await this.prisma.idempotencyRecord
+        .delete({
+          where: {
+            organizationId_userId_endpoint_idempotencyKey: {
+              organizationId,
+              userId,
+              endpoint,
+              idempotencyKey,
+            },
+          },
+        })
+        .catch(() => {});
+      throw providerErr;
     }
 
     const responseBody = await this.prisma.$transaction(async (tx) => {
@@ -159,25 +206,33 @@ export class TrialController {
       const body = {
         trialSetupId: setup.id,
         providerSubscriptionId: providerSubscription.id,
-        status: 'PENDING_AUTHORIZATION',
+        status:
+          process.env.NODE_ENV !== 'production' && providerSubscription.id.startsWith('sub_mock_')
+            ? 'TRIALING'
+            : 'PENDING_AUTHORIZATION',
         trialStartAt,
       };
 
-      await tx.idempotencyRecord.create({
+      await tx.idempotencyRecord.update({
+        where: {
+          organizationId_userId_endpoint_idempotencyKey: {
+            organizationId,
+            userId,
+            endpoint,
+            idempotencyKey,
+          },
+        },
         data: {
-          organizationId,
-          userId,
-          endpoint,
-          idempotencyKey,
-          requestHash,
+          status: 'COMPLETED',
           responseStatus: 200,
           responseBody: body,
-          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-        }
+        },
       });
 
-      // Automatically activate trial for mock/staging plans
-      await this.subscriptionsService.establishTrial(tx, providerSubscription.id, effectiveTrialDays);
+      // Automatically activate trial only for non-production mock subscriptions
+      if (process.env.NODE_ENV !== 'production' && providerSubscription.id.startsWith('sub_mock_')) {
+        await this.subscriptionsService.establishTrial(tx, providerSubscription.id, effectiveTrialDays);
+      }
 
       return body;
     });

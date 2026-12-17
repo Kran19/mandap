@@ -1,37 +1,43 @@
 'use server';
 
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { revalidatePath } from 'next/cache';
 
 export async function removeMember(organizationId: string, userId: string) {
   try {
-    await fetchApi(`/api/v1/admin/organizations/${organizationId}/members/${userId}`, {
+    const safeOrgId = assertSafeId(organizationId, 'organization ID');
+    const safeUserId = assertSafeId(userId, 'user ID');
+    await fetchApi(`/api/v1/admin/organizations/${safeOrgId}/members/${safeUserId}`, {
       method: 'DELETE',
     });
     
-    revalidatePath(`/admin/organizations/${organizationId}`);
+    revalidatePath(`/admin/organizations/${safeOrgId}`);
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to remove members.' };
     }
-    return { error: error.message || 'Failed to remove member.' };
+    return { error: getErrorMessage(error, 'Failed to remove member.') };
   }
 }
 
 export async function updateMemberRole(organizationId: string, userId: string, role: string) {
   try {
-    await fetchApi(`/api/v1/admin/organizations/${organizationId}/members/${userId}`, {
+    const safeOrgId = assertSafeId(organizationId, 'organization ID');
+    const safeUserId = assertSafeId(userId, 'user ID');
+    await fetchApi(`/api/v1/admin/organizations/${safeOrgId}/members/${safeUserId}`, {
       method: 'PATCH',
       body: JSON.stringify({ role }),
     });
     
-    revalidatePath(`/admin/organizations/${organizationId}`);
+    revalidatePath(`/admin/organizations/${safeOrgId}`);
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to update members.' };
     }
-    return { error: error.message || 'Failed to update member role.' };
+    return { error: getErrorMessage(error, 'Failed to update member role.') };
   }
 }

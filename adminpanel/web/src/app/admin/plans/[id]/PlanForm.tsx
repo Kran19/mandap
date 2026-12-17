@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm, useFieldArray } from 'react-hook-form';
+import { useForm, useFieldArray, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Plan } from '@/types';
+import { getErrorMessage } from '@/lib/errors';
 import { Plus, Trash2 } from 'lucide-react';
 import { savePlan } from './actions';
 
@@ -57,7 +58,7 @@ export default function PlanForm({ initialData }: PlanFormProps) {
   const [error, setError] = useState<string | null>(null);
 
   const form = useForm<PlanFormValues>({
-    resolver: zodResolver(planSchema) as any,
+    resolver: zodResolver(planSchema) as unknown as Resolver<PlanFormValues>,
     defaultValues: initialData
       ? {
           name: initialData.name,
@@ -128,13 +129,12 @@ export default function PlanForm({ initialData }: PlanFormProps) {
     setError(null);
     try {
       const isEditing = !!initialData;
+      const { slug, ...rest } = values;
       const payload = {
-        ...values,
+        ...rest,
+        ...(isEditing ? {} : { slug }),
         limits: values.limits?.map((l) => ({ key: l.key, limit: l.value })),
       };
-      if (isEditing) {
-        delete (payload as any).slug;
-      }
 
       const res = await savePlan(isEditing ? initialData.id : null, payload);
       if (res.error) {
@@ -144,14 +144,14 @@ export default function PlanForm({ initialData }: PlanFormProps) {
 
       router.push('/admin/plans');
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
     }
   };
 
   return (
     <form
-      onSubmit={form.handleSubmit(onSubmit as any)}
+      onSubmit={form.handleSubmit(onSubmit)}
       className="space-y-8 bg-white p-6 shadow-sm ring-1 ring-gray-900/5 sm:rounded-xl"
     >
       {error && <div className="rounded-md bg-red-50 p-4 text-sm text-red-800">{error}</div>}

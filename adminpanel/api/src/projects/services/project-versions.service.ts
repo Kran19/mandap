@@ -2,11 +2,15 @@ import { Injectable, NotFoundException, ForbiddenException, ConflictException } 
 import { PrismaService } from '../../prisma.service.js';
 import { Prisma, ProjectStatus } from '@prisma/client';
 import { CreateProjectVersionDto, LayoutDataEnvelope } from '../validators/layout.validator.js';
+import { EntitlementService } from '../../billing/services/entitlement.service.js';
 import * as crypto from 'crypto';
 
 @Injectable()
 export class ProjectVersionsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly entitlementService: EntitlementService,
+  ) {}
 
   async createVersion(
     actorId: string,
@@ -15,6 +19,11 @@ export class ProjectVersionsService {
     dto: CreateProjectVersionDto,
     idempotencyKey?: string,
   ) {
+    const access = await this.entitlementService.getApplicationAccess(orgId);
+    if (!access.applicationAccess) {
+      throw new ForbiddenException('Active subscription or trial is required.');
+    }
+
     return this.prisma.$transaction(
       async (tx) => {
         // 0. Idempotency Check
@@ -131,6 +140,11 @@ export class ProjectVersionsService {
   }
 
   async restoreVersion(actorId: string, orgId: string, projectId: string, versionIdToRestore: string) {
+    const access = await this.entitlementService.getApplicationAccess(orgId);
+    if (!access.applicationAccess) {
+      throw new ForbiddenException('Active subscription or trial is required.');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       // 1. Verify project
       const project = await tx.project.findFirst({

@@ -204,8 +204,9 @@ class StageCalculatorController extends ChangeNotifier {
       panCamera(delta.dx, delta.dy);
     } else if (delta != Offset.zero) {
       orbitCamera(delta.dx, delta.dy);
+    } else if (scale != 1.0) {
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   void calculate() {

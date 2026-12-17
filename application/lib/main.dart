@@ -6,7 +6,6 @@ import 'l10n/app_localizations.dart';
 import 'core/router/app_router.dart';
 import 'core/localization/locale_notifier.dart';
 import 'core/theme/theme_notifier.dart';
-import 'core/theme/theme_notifier.dart';
 import 'features/auth/application/bootstrap_coordinator.dart';
 import 'features/auth/infrastructure/auth_repository.dart';
 import 'features/billing/infrastructure/billing_repository.dart';
@@ -51,10 +50,11 @@ class MandapApp extends StatelessWidget {
           ),
         ),
         ProxyProvider<AuthRepository, ApiClient>(
-          update: (_, auth, __) => ApiClient(
+          update: (_, auth, prev) => prev ?? ApiClient(
             baseUrl: apiBaseUrl,
             tokenProvider: auth,
           ),
+          dispose: (_, client) => client.close(),
         ),
         ProxyProvider<ApiClient, ProjectVersionRepository>(
           update: (_, client, __) => ProjectVersionRepository(
@@ -78,62 +78,78 @@ class MandapApp extends StatelessWidget {
           create: (_) => ThemeNotifier(),
         ),
       ],
-      child: Builder(
-        builder: (context) {
-          final coordinator = context.read<BootstrapCoordinator>();
-          final router = AppRouter.createRouter(coordinator);
-          final themeNotifier = context.watch<ThemeNotifier>();
-          
-          return MaterialApp.router(
-            title: 'Mandap Builder',
-            debugShowCheckedModeBanner: false,
-            themeMode: themeNotifier.themeMode,
-            theme: ThemeData(
-              brightness: Brightness.light,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: const Color(0xFFE5C07B),
-                brightness: Brightness.light,
-              ),
-              useMaterial3: true,
-            ),
-            darkTheme: ThemeData(
-              brightness: Brightness.dark,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: const Color(0xFF0F172A),
-                brightness: Brightness.dark,
-              ),
-              useMaterial3: true,
-            ),
-            routerConfig: router,
-            locale: context.watch<LocaleNotifier>().locale,
-            localizationsDelegates: [
-              AppLocalizations.delegate,
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
-            supportedLocales: const [
-              Locale('en'),
-              Locale('hi'),
-              Locale('gu'),
-              Locale('ta'),
-              Locale('te'),
-              Locale('mr'),
-              Locale('bn'),
-            ],
-            localeResolutionCallback: (locale, supportedLocales) {
-              if (locale != null) {
-                for (final supportedLocale in supportedLocales) {
-                  if (supportedLocale.languageCode == locale.languageCode) {
-                    return supportedLocale;
-                  }
-                }
-              }
-              return const Locale('en');
-            },
-          );
-        }
+      child: const _MandapRouterApp(),
+    );
+  }
+}
+
+class _MandapRouterApp extends StatefulWidget {
+  const _MandapRouterApp();
+
+  @override
+  State<_MandapRouterApp> createState() => _MandapRouterAppState();
+}
+
+class _MandapRouterAppState extends State<_MandapRouterApp> {
+  late final _router = AppRouter.createRouter(context.read<BootstrapCoordinator>());
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themeNotifier = context.watch<ThemeNotifier>();
+
+    return MaterialApp.router(
+      title: 'Mandap Builder',
+      debugShowCheckedModeBanner: false,
+      themeMode: themeNotifier.themeMode,
+      theme: ThemeData(
+        brightness: Brightness.light,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFFE5C07B),
+          brightness: Brightness.light,
+        ),
+        useMaterial3: true,
       ),
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF0F172A),
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      routerConfig: _router,
+      locale: context.watch<LocaleNotifier>().locale,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [
+        Locale('en'),
+        Locale('hi'),
+        Locale('gu'),
+        Locale('ta'),
+        Locale('te'),
+        Locale('mr'),
+        Locale('bn'),
+      ],
+      localeResolutionCallback: (locale, supportedLocales) {
+        if (locale != null) {
+          for (final supportedLocale in supportedLocales) {
+            if (supportedLocale.languageCode == locale.languageCode) {
+              return supportedLocale;
+            }
+          }
+        }
+        return const Locale('en');
+      },
     );
   }
 }

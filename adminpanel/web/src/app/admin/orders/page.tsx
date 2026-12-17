@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse, AdminOrderRow } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { OrdersClientTable } from './client-table';
@@ -28,8 +29,11 @@ export default async function OrdersPage({
     if (status) query.set('status', status);
 
     response = await fetchApi<PaginatedResponse<AdminOrderRow>>(`/api/v1/admin/orders?${query.toString()}`);
-  } catch (error: any) {
-    errorMsg = error.status === 403 ? 'You do not have permission to view orders.' : error.message || 'Failed to load orders.';
+  } catch (error: unknown) {
+    errorMsg =
+      getErrorStatus(error) === 403
+        ? 'You do not have permission to view orders.'
+        : getErrorMessage(error, 'Failed to load orders.');
   }
 
   return (

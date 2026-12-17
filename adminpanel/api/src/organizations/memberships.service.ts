@@ -1,12 +1,16 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, Optional, NotFoundException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service.js';
 import { AddMemberDto } from './dto/add-member.dto.js';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto.js';
-import { MembershipRole } from '@prisma/client';
+import { MembershipRole, UserStatus } from '@prisma/client';
+import { EntitlementService } from '../billing/services/entitlement.service.js';
 
 @Injectable()
 export class MembershipsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private readonly entitlementService?: EntitlementService,
+  ) {}
 
   async getMembers(organizationId: string) {
     const members = await this.prisma.organizationMember.findMany({
@@ -44,8 +48,22 @@ export class MembershipsService {
       where: { email },
     });
 
-    if (!user) {
-      throw new NotFoundException('User with that email does not exist.');
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new BadRequestException('Unable to add member to organization.');
+    }
+
+    if (this.entitlementService) {
+      const access = await this.entitlementService.getApplicationAccess(organizationId);
+      if (!access.applicationAccess) {
+        throw new ForbiddenException('Active subscription or trial is required to add team members.');
+      }
+      const maxMembers = await this.entitlementService.getLimit(organizationId, 'max_team_members');
+      if (maxMembers !== null) {
+        const currentMembers = await this.prisma.organizationMember.count({ where: { organizationId } });
+        if (currentMembers >= maxMembers) {
+          throw new ForbiddenException('Organization team member limit reached.');
+        }
+      }
     }
 
     try {

@@ -6,6 +6,7 @@ import { DataTable, DataTableColumn } from '@/components/tables/DataTable';
 import { removeMember, updateMemberRole } from './actions';
 import Link from 'next/link';
 import { useTableQueryParams } from '@/lib/use-table-query';
+import { getErrorMessage } from '@/lib/errors';
 import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 
 export default function MembershipsTable({ 
@@ -31,8 +32,8 @@ export default function MembershipsTable({
     try {
       const res = await removeMember(organizationId, userId);
       if (res.error) setError(res.error);
-    } catch (e: any) {
-      setError(e.message || "Removal failed");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Removal failed'));
     }
   };
 
@@ -60,8 +61,8 @@ export default function MembershipsTable({
     try {
       const res = await updateMemberRole(organizationId, userId, newRole);
       if (res.error) setError(res.error);
-    } catch (e: any) {
-      setError(e.message || "Update failed");
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Update failed'));
     }
   };
 

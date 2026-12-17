@@ -20,6 +20,7 @@ class ProjectSyncService {
 
   Timer? _debounceTimer;
   bool _isSyncing = false;
+  bool _disposed = false;
 
   ProjectSyncService({
     required this.organizationId,
@@ -28,8 +29,16 @@ class ProjectSyncService {
     required this.versionRepo,
   });
 
+  void dispose() {
+    _disposed = true;
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    _syncState.dispose();
+  }
+
   Future<void> initialize() async {
     final meta = await store.getMetadata(projectId);
+    if (_disposed) return;
     if (meta != null) {
       _updateState(meta.syncState);
       if (meta.dirty && meta.syncState != SyncState.CONFLICT) {
@@ -39,6 +48,7 @@ class ProjectSyncService {
   }
 
   void _updateState(SyncState state) {
+    if (_disposed) return;
     if (_syncState.value != state) {
       _syncState.value = state;
     }

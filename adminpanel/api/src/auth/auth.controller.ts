@@ -1,4 +1,5 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, Get, Query, UseGuards, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import { Controller, Post, Body, HttpCode, HttpStatus, Get, Query, UseGuards, UseInterceptors, UploadedFile, BadRequestException, Req } from '@nestjs/common';
+import type { Request } from 'express';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -6,6 +7,7 @@ import { RefreshDto } from './dto/refresh.dto.js';
 import { VerifyEmailDto, SendOtpDto, VerifyOtpDto, VerifyIdentityDto } from './dto/verification.dto.js';
 import { VerifyLoginOtpDto } from './dto/verify-otp.dto.js';
 import { ForgotPasswordSendOtpDto, ForgotPasswordResetDto, CheckPhoneDto } from './dto/forgot-password.dto.js';
+import { DeleteAccountRequestDto } from './dto/verification.dto.js';
 import { FileInterceptor } from '@nestjs/platform-express';
 // @ts-ignore
 import { memoryStorage } from 'multer';
@@ -18,6 +20,7 @@ import type { User } from '@prisma/client';
 import { Throttle } from '@nestjs/throttler';
 
 import { PrismaService } from '../prisma.service.js';
+import { maskAadhaar } from '../utils/aadhaar-crypto.util.js';
 
 const ALLOWED_UPLOAD_MIME_EXTENSIONS: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -28,15 +31,6 @@ const ALLOWED_UPLOAD_MIME_EXTENSIONS: Record<string, string> = {
 };
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-
-function maskAadhaar(aadhaar: string | null | undefined): string | null {
-  if (!aadhaar) return null;
-  const digits = aadhaar.replace(/[^0-9]/g, '');
-  if (digits.length >= 4) {
-    return `XXXX-XXXX-${digits.slice(-4)}`;
-  }
-  return 'XXXX';
-}
 
 function detectMagicBytes(buffer: Buffer): { mime: string; ext: string } | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
@@ -143,6 +137,18 @@ export class AuthController {
     return this.authService.logout(dto.refreshToken);
   }
 
+  @Post('delete-account-request')
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  requestAccountDeletion(@Body() dto: DeleteAccountRequestDto, @Req() req: Request) {
+    return this.authService.submitAccountDeletionRequest(
+      dto.identifier,
+      dto.reason,
+      req.ip,
+      req.headers['user-agent'],
+    );
+  }
+
   @Get('me')
   @UseGuards(JwtAuthGuard)
   async getMe(@CurrentUser() reqUser: User) {
@@ -198,6 +204,7 @@ export class AuthController {
 
   @Post('identity/verify')
   @UseGuards(JwtAuthGuard)
+  @Throttle({ default: { limit: 5, ttl: 900000 } })
   verifyIdentity(@CurrentUser() user: User, @Body() dto: VerifyIdentityDto) {
     return this.authService.verifyIdentity(user.id, dto.identityReference);
   }

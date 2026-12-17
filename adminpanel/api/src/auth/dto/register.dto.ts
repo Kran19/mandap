@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength, MaxLength, IsOptional } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, MinLength, MaxLength, IsOptional, Matches } from 'class-validator';
 
 export class RegisterDto {
   @IsEmail({}, { message: 'Please provide a valid email address.' })
@@ -33,9 +33,17 @@ export class RegisterDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(500)
+  @Matches(/^\/uploads\/[0-9a-fA-F-]{36}\.(jpg|png|webp|pdf)$/, {
+    message: 'Invalid document URL format.',
+  })
   aadhaarFrontUrl?: string;
 
   @IsString()
   @IsOptional()
+  @MaxLength(500)
+  @Matches(/^\/uploads\/[0-9a-fA-F-]{36}\.(jpg|png|webp|pdf)$/, {
+    message: 'Invalid document URL format.',
+  })
   aadhaarBackUrl?: string;
 }

@@ -1,8 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
+  ADMIN_IDLE_TIMEOUT_MS,
   buildUpdatedCookieHeader,
+  isAdminIdleExpired,
+  isJwtExpiredOrExpiring,
   refreshSessionTokens,
 } from './session';
+
+function makeJwt(payload: Record<string, unknown>): string {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return `${header}.${body}.sig`;
+}
 
 describe('session token helpers', () => {
   afterEach(() => {
@@ -40,5 +49,19 @@ describe('session token helpers', () => {
     expect(updated).toContain('accessToken=freshAccess');
     expect(updated).toContain('refreshToken=oldR');
     expect(updated).toContain('adminLastActive=12345');
+  });
+
+  it('treats JWT without numeric exp claim as expired', () => {
+    const noExpToken = makeJwt({ sub: 'user-1' });
+    expect(isJwtExpiredOrExpiring(noExpToken)).toBe(true);
+
+    const validToken = makeJwt({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) + 3600 });
+    expect(isJwtExpiredOrExpiring(validToken)).toBe(false);
+  });
+
+  it('detects idle expiration from adminLastActive cookie and fails closed when missing', () => {
+    expect(isAdminIdleExpired(String(Date.now() - ADMIN_IDLE_TIMEOUT_MS - 1000))).toBe(true);
+    expect(isAdminIdleExpired(String(Date.now() - 1000))).toBe(false);
+    expect(isAdminIdleExpired(undefined, undefined)).toBe(true);
   });
 });

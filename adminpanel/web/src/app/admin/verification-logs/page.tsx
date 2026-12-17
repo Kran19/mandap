@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { VerificationLogsResponse } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { VerificationLogsClientTable } from './client-table';
@@ -31,11 +32,11 @@ export default async function VerificationLogsPage({
     if (status) query.set('status', status);
 
     response = await fetchApi<VerificationLogsResponse>(`/api/v1/admin/verification-logs?${query.toString()}`);
-  } catch (error: any) {
-    if (error?.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = 'You do not have permission to view verification logs.';
     } else {
-      errorMsg = error?.message || 'Failed to load verification logs from API.';
+      errorMsg = getErrorMessage(error, 'Failed to load verification logs from API.');
     }
   }
 

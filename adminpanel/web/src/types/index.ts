@@ -19,7 +19,7 @@ export interface ApiError {
   status: number;
   message: string;
   error?: string;
-  details?: any;
+  details?: unknown;
 }
 
 export interface UserSubscriptionSummary {
@@ -84,7 +84,7 @@ export interface User {
     eventType: string;
     previousStatus: string | null;
     newStatus: string | null;
-    metadata?: any;
+    metadata?: ({ reason?: string } & Record<string, unknown>) | null;
     createdAt: string;
   }>;
 }
@@ -214,7 +214,7 @@ export interface Project {
   status: ProjectStatus;
   currentVersionId: string | null;
   createdBy: string | null;
-  stateData?: any;
+  stateData?: unknown;
   createdAt: string;
   updatedAt: string;
   organization?: Partial<Organization>;
@@ -240,9 +240,9 @@ export interface AuditLog {
   resourceType: string;
   resourceId: string | null;
   organizationId: string | null;
-  before: any | null;
-  after: any | null;
-  metadata: any | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
   ipAddress: string | null;
   userAgent: string | null;
   createdAt: string;
@@ -325,7 +325,7 @@ export interface VerificationLog {
   attempts: number;
   gatewayMsgId: string | null;
   gatewayStatus: string | null;
-  metadata?: any | null;
+  metadata?: Record<string, unknown> | null;
   expiresAt: string;
   verifiedAt: string | null;
   createdAt: string;

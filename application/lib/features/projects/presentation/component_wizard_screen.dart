@@ -1,4 +1,5 @@
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -60,9 +61,7 @@ class _ComponentWizardScreenState extends State<ComponentWizardScreen> {
                     ),
                   );
                 } else if (index == 3) {
-                  final coordinator = context.read<BootstrapCoordinator>();
-                  await coordinator.authRepository.clearTokens();
-                  await coordinator.bootstrap();
+                  await context.read<BootstrapCoordinator>().logout();
                 }
               },
             )
@@ -486,7 +485,9 @@ Future<String> _ensureProjectId(BuildContext context, String currentProjectId) a
       return project.id;
     }
   } catch (e) {
-    print('Failed to create project on server: $e');
+    if (kDebugMode) {
+      debugPrint('Failed to create project on server: $e');
+    }
   }
   return 'proj_${DateTime.now().millisecondsSinceEpoch}';
 }
@@ -546,6 +547,15 @@ class _TrussMeasurementFormState extends State<_TrussMeasurementForm> {
   final _poleHeight = TextEditingController(text: '20');
   bool _includeCenterCross = true;
   bool _isLoading = false;
+
+  @override
+  void dispose() {
+    _width.dispose();
+    _depth.dispose();
+    _poleSpacing.dispose();
+    _poleHeight.dispose();
+    super.dispose();
+  }
 
   Future<void> _submit() async {
     final w = double.tryParse(_width.text) ?? 0;
@@ -678,6 +688,15 @@ class _PipeMeasurementFormState extends State<_PipeMeasurementForm> {
   final _diameter = TextEditingController(text: '0.5');
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _height.dispose();
+    _x.dispose();
+    _z.dispose();
+    _diameter.dispose();
+    super.dispose();
+  }
+
   Future<void> _submit() async {
     final h = double.tryParse(_height.text) ?? 0;
     final x = double.tryParse(_x.text) ?? 0;
@@ -689,6 +708,7 @@ class _PipeMeasurementFormState extends State<_PipeMeasurementForm> {
       return;
     }
     setState(() => _isLoading = true);
+    final controller = MandapEditorController();
     try {
       final effectiveId = await _ensureProjectId(context, widget.projectId);
       if (!mounted) return;
@@ -696,7 +716,6 @@ class _PipeMeasurementFormState extends State<_PipeMeasurementForm> {
       final existingLayout = await store.getLayout(effectiveId);
       if (!mounted) return;
 
-      final controller = MandapEditorController();
       if (existingLayout != null) {
         controller.layout = existingLayout;
       }
@@ -711,6 +730,7 @@ class _PipeMeasurementFormState extends State<_PipeMeasurementForm> {
         );
       }
     } finally {
+      controller.dispose();
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -751,6 +771,15 @@ class _FlooringMeasurementFormState extends State<_FlooringMeasurementForm> {
   final _z = TextEditingController(text: '0');
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _width.dispose();
+    _depth.dispose();
+    _x.dispose();
+    _z.dispose();
+    super.dispose();
+  }
+
   Future<void> _submit() async {
     final w = double.tryParse(_width.text) ?? 0;
     final d = double.tryParse(_depth.text) ?? 0;
@@ -762,6 +791,7 @@ class _FlooringMeasurementFormState extends State<_FlooringMeasurementForm> {
       return;
     }
     setState(() => _isLoading = true);
+    final controller = MandapEditorController();
     try {
       final effectiveId = await _ensureProjectId(context, widget.projectId);
       if (!mounted) return;
@@ -769,7 +799,6 @@ class _FlooringMeasurementFormState extends State<_FlooringMeasurementForm> {
       final existingLayout = await store.getLayout(effectiveId);
       if (!mounted) return;
 
-      final controller = MandapEditorController();
       if (existingLayout != null) {
         controller.layout = existingLayout;
       }
@@ -784,6 +813,7 @@ class _FlooringMeasurementFormState extends State<_FlooringMeasurementForm> {
         );
       }
     } finally {
+      controller.dispose();
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -825,6 +855,16 @@ class _StageMeasurementFormState extends State<_StageMeasurementForm> {
   final _z = TextEditingController(text: '10');
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _width.dispose();
+    _depth.dispose();
+    _height.dispose();
+    _x.dispose();
+    _z.dispose();
+    super.dispose();
+  }
+
   Future<void> _submit() async {
     final w = double.tryParse(_width.text) ?? 0;
     final d = double.tryParse(_depth.text) ?? 0;
@@ -837,6 +877,7 @@ class _StageMeasurementFormState extends State<_StageMeasurementForm> {
       return;
     }
     setState(() => _isLoading = true);
+    final controller = MandapEditorController();
     try {
       final effectiveId = await _ensureProjectId(context, widget.projectId);
       if (!mounted) return;
@@ -844,7 +885,6 @@ class _StageMeasurementFormState extends State<_StageMeasurementForm> {
       final existingLayout = await store.getLayout(effectiveId);
       if (!mounted) return;
 
-      final controller = MandapEditorController();
       if (existingLayout != null) {
         controller.layout = existingLayout;
       }
@@ -859,6 +899,7 @@ class _StageMeasurementFormState extends State<_StageMeasurementForm> {
         );
       }
     } finally {
+      controller.dispose();
       if (mounted) setState(() => _isLoading = false);
     }
   }

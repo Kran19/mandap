@@ -2,6 +2,8 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { Organization, OrganizationMember, PaginatedResponse } from '@/types';
 import { parsePositiveInt } from '@/lib/pagination';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -20,7 +22,12 @@ export default async function OrganizationDetailPage({
   searchParams: Promise<{ page?: string; limit?: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'organization ID');
+  } catch {
+    notFound();
+  }
   const resolvedSearchParams = await searchParams;
   const page = parsePositiveInt(resolvedSearchParams.page, 1);
   const limit = parsePositiveInt(resolvedSearchParams.limit, 10, { min: 1, max: 100 });
@@ -30,18 +37,23 @@ export default async function OrganizationDetailPage({
   let errorMsg = null;
 
   try {
-    organization = await fetchApi<Organization>(`/api/v1/admin/organizations/${id}`);
-    
-    // Fetch memberships for this org
     const mQuery = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
-    membershipsResponse = await fetchApi<PaginatedResponse<OrganizationMember>>(`/api/v1/admin/organizations/${id}/members?${mQuery.toString()}`);
-  } catch (error: any) {
-    if (error.status === 404) {
+    const [orgRes, membersRes] = await Promise.all([
+      fetchApi<Organization>(`/api/v1/admin/organizations/${safeId}`),
+      fetchApi<PaginatedResponse<OrganizationMember>>(
+        `/api/v1/admin/organizations/${safeId}/members?${mQuery.toString()}`,
+      ),
+    ]);
+    organization = orgRes;
+    membershipsResponse = membersRes;
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = "You do not have permission to view this organization.";
     } else {
-      errorMsg = error.message || "Failed to load organization.";
+      errorMsg = getErrorMessage(error, "Failed to load organization.");
     }
   }
 

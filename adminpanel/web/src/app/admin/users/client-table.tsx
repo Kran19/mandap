@@ -7,6 +7,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import Link from 'next/link';
 import { Search, CalendarPlus, UserPlus, Users, CheckCircle2 } from 'lucide-react';
 import { useTableQueryParams } from '@/lib/use-table-query';
+import { getErrorMessage } from '@/lib/errors';
 import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 import { PremiumModal } from '@/components/ui/PremiumModal';
 import {
@@ -115,8 +116,8 @@ export function UsersClientTable({
         );
         router.refresh();
       }
-    } catch (err: any) {
-      setActionError(err.message || 'Failed to extend trial.');
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Failed to extend trial.'));
     } finally {
       setExtendingId(null);
     }
@@ -149,8 +150,8 @@ export function UsersClientTable({
         setActionSuccess(`Deleted user ${displayName}.`);
         router.refresh();
       }
-    } catch (err: any) {
-      setActionError(err.message || 'Failed to delete user.');
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Failed to delete user.'));
     } finally {
       setDeletingId(null);
     }
@@ -189,8 +190,8 @@ export function UsersClientTable({
         setActionSuccess('User created successfully.');
         router.refresh();
       }
-    } catch (err: any) {
-      setActionError(err.message || 'Failed to create user.');
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Failed to create user.'));
     } finally {
       setIsCreating(false);
     }
@@ -227,8 +228,8 @@ export function UsersClientTable({
         );
         router.refresh();
       }
-    } catch (err: any) {
-      setActionError(err.message || 'Bulk trial update failed.');
+    } catch (err: unknown) {
+      setActionError(getErrorMessage(err, 'Bulk trial update failed.'));
     } finally {
       setIsBulkRunning(false);
     }

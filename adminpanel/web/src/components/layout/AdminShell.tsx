@@ -9,15 +9,16 @@ import { ConfirmDialogProvider } from '@/components/ui/ConfirmDialogProvider';
 
 interface AdminShellProps {
   user: CurrentAdminUser | null;
+  sessionStartMs?: number | null;
   children: React.ReactNode;
 }
 
-export default function AdminShell({ user, children }: AdminShellProps) {
+export default function AdminShell({ user, sessionStartMs = null, children }: AdminShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
     <ConfirmDialogProvider>
-      <AdminSessionTimeout enabled={Boolean(user)}>
+      <AdminSessionTimeout enabled={Boolean(user)} initialSessionStartMs={sessionStartMs}>
         <Sidebar user={user} open={sidebarOpen} setOpen={setSidebarOpen} />
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

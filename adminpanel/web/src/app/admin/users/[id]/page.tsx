@@ -2,7 +2,19 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { PaginatedResponse, Plan, User } from '@/types';
+
+function maskAadhaarDisplay(aadhaar: string | null | undefined): string {
+  if (!aadhaar) return '-';
+  if (/^X{4}/i.test(aadhaar)) return aadhaar;
+  const digits = aadhaar.replace(/[^0-9]/g, '');
+  if (digits.length >= 4) {
+    return `XXXX-XXXX-${digits.slice(-4)}`;
+  }
+  return 'XXXX';
+}
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { ArrowLeft, CheckCircle2, XCircle } from 'lucide-react';
 import UserActions from './UserActions';
@@ -37,7 +49,12 @@ export default async function UserDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'user ID');
+  } catch {
+    notFound();
+  }
 
   let user: User | null = null;
   let plans: Plan[] = [];
@@ -45,18 +62,19 @@ export default async function UserDetailPage({
 
   try {
     const [userRes, plansRes] = await Promise.all([
-      fetchApi<User>(`/api/v1/admin/users/${id}`),
+      fetchApi<User>(`/api/v1/admin/users/${safeId}`),
       fetchApi<PaginatedResponse<Plan>>('/api/v1/admin/plans?limit=50').catch(() => null),
     ]);
     user = userRes;
     plans = plansRes?.data ?? [];
-  } catch (error: any) {
-    if (error.status === 404) {
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = 'You do not have permission to view this user.';
     } else {
-      errorMsg = error.message || 'Failed to load user.';
+      errorMsg = getErrorMessage(error, 'Failed to load user.');
     }
   }
 
@@ -74,6 +92,22 @@ export default async function UserDetailPage({
   if (!user) return null;
 
   const sub = user.subscription;
+  const maskedAadhaar = user.aadhaarNumber ? maskAadhaarDisplay(user.aadhaarNumber) : null;
+  const userForActions: User = {
+    id: user.id,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    phone: user.phone,
+    gender: user.gender ?? null,
+    aadhaarNumber: maskedAadhaar,
+    emailVerifiedAt: user.emailVerifiedAt ?? null,
+    mobileVerifiedAt: user.mobileVerifiedAt ?? null,
+    identityVerifiedAt: user.identityVerifiedAt ?? null,
+    status: user.status,
+    createdAt: user.createdAt,
+    subscription: user.subscription,
+  };
 
   return (
     <div className="space-y-6 max-w-6xl">
@@ -115,7 +149,7 @@ export default async function UserDetailPage({
             </div>
             <div>
               <dt className="text-xs font-medium text-gray-500 uppercase">Aadhaar / Identity</dt>
-              <dd className="mt-1 text-sm font-mono text-gray-900">{user.aadhaarNumber || '-'}</dd>
+              <dd className="mt-1 text-sm font-mono text-gray-900">{maskAadhaarDisplay(user.aadhaarNumber)}</dd>
             </div>
             <div>
               <dt className="text-xs font-medium text-gray-500 uppercase">Mobile Verification</dt>
@@ -198,7 +232,7 @@ export default async function UserDetailPage({
         </div>
 
         <div className="border-t border-gray-900/10 px-4 py-6 sm:px-8 bg-gray-50">
-          <UserActions user={user} plans={plans} />
+          <UserActions user={userForActions} plans={plans} />
         </div>
       </div>
 
@@ -270,17 +304,33 @@ export default async function UserDetailPage({
             {(user.orders ?? []).length === 0 && (user.payments ?? []).length === 0 ? (
               <div className="p-5 text-gray-500">No orders or payments recorded.</div>
             ) : (
-              (user.orders ?? []).map((o) => (
-                <div key={o.id} className="p-4 flex items-center justify-between">
-                  <div>
-                    <div className="font-mono font-medium text-gray-900">{o.orderNumber}</div>
-                    <div className="text-xs text-gray-500" suppressHydrationWarning>
-                      {o.currency} {o.totalAmount} • {new Date(o.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+              <>
+                {(user.orders ?? []).map((o) => (
+                  <div key={`order-${o.id}`} className="p-4 flex items-center justify-between">
+                    <div>
+                      <div className="font-mono font-medium text-gray-900">{o.orderNumber}</div>
+                      <div className="text-xs text-gray-500" suppressHydrationWarning>
+                        Order • {o.currency} {o.totalAmount} • {new Date(o.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                      </div>
                     </div>
+                    <StatusBadge status={o.status} />
                   </div>
-                  <StatusBadge status={o.status} />
-                </div>
-              ))
+                ))}
+                {(user.payments ?? []).map((p) => (
+                  <div key={`payment-${p.id}`} className="p-4 flex items-center justify-between bg-gray-50/40">
+                    <div>
+                      <div className="font-mono font-medium text-gray-900">
+                        {p.providerPaymentId || p.providerOrderId || p.id}
+                      </div>
+                      <div className="text-xs text-gray-500" suppressHydrationWarning>
+                        Payment ({p.provider}) • {p.currency} {p.amount} •{' '}
+                        {new Date(p.paidAt || p.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                      </div>
+                    </div>
+                    <StatusBadge status={p.status} />
+                  </div>
+                ))}
+              </>
             )}
           </div>
         </div>

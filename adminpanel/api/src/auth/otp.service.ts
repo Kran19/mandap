@@ -56,7 +56,7 @@ export class OtpService {
    * Identifies explicitly configured test numbers (only when ALLOW_TEST_OTP_BYPASS=true)
    */
   isTestPhoneNumber(phone: string): boolean {
-    if (process.env.ALLOW_TEST_OTP_BYPASS !== 'true') {
+    if (process.env.NODE_ENV === 'production' || process.env.ALLOW_TEST_OTP_BYPASS !== 'true') {
       return false;
     }
     const cleaned = phone.replace(/[^0-9]/g, '');
@@ -319,7 +319,7 @@ export class OtpService {
       }
     }
 
-    // Fallback to database ONLY if the challenge is still PENDING and unexpired
+    // Fallback to database ONLY if the challenge is SMS, PENDING, and unexpired
     let dbRecord: any = null;
     if (!rawData) {
       dbRecord = await this.prisma.verificationLog.findUnique({
@@ -327,6 +327,7 @@ export class OtpService {
       });
       if (
         !dbRecord ||
+        dbRecord.channel !== VerificationChannel.SMS ||
         dbRecord.status !== VerificationStatus.PENDING ||
         dbRecord.expiresAt < new Date()
       ) {
@@ -359,6 +360,41 @@ export class OtpService {
       throw new HttpException('Maximum OTP attempts exceeded', HttpStatus.TOO_MANY_REQUESTS);
     }
 
+    // Atomically reserve an attempt slot in Postgres BEFORE expensive argon2 verification
+    let atomicAttemptReservation: { count: number } | null = null;
+    if (typeof this.prisma.verificationLog.updateMany === 'function') {
+      atomicAttemptReservation = await this.prisma.verificationLog
+        .updateMany({
+          where: {
+            id: challengeId,
+            channel: VerificationChannel.SMS,
+            status: VerificationStatus.PENDING,
+            expiresAt: { gt: new Date() },
+            attempts: { lt: this.MAX_ATTEMPTS },
+          },
+          data: { attempts: { increment: 1 } },
+        })
+        .catch(() => null);
+
+      if (atomicAttemptReservation && atomicAttemptReservation.count === 0) {
+        const existingLog = await this.prisma.verificationLog
+          .findUnique({ where: { id: challengeId } })
+          .catch(() => null);
+        if (existingLog) {
+          if (existingLog.attempts >= this.MAX_ATTEMPTS) {
+            await this.prisma.verificationLog
+              .updateMany({
+                where: { id: challengeId, status: VerificationStatus.PENDING },
+                data: { status: VerificationStatus.FAILED },
+              })
+              .catch(() => {});
+            throw new HttpException('Maximum OTP attempts exceeded', HttpStatus.TOO_MANY_REQUESTS);
+          }
+          throw new UnauthorizedException('OTP challenge expired or invalid');
+        }
+      }
+    }
+
     const isTestNumber = data.phone ? this.isTestPhoneNumber(data.phone) : false;
     const isDevBypass = (this.isExplicitDevBypassEnabled() || isTestNumber) && otp === '123456';
     const isValid = isDevBypass || (await argon2.verify(data.otpHash, otp));
@@ -375,15 +411,12 @@ export class OtpService {
         this.setInMemoryFallback(key, updated, expiresAt);
       }
 
-      await this.prisma.verificationLog.update({
-        where: { id: challengeId },
-        data: {
-          attempts: data.attemptCount,
-          ...(data.attemptCount >= this.MAX_ATTEMPTS
-            ? { status: VerificationStatus.FAILED }
-            : {}),
-        },
-      }).catch(() => {});
+      if (data.attemptCount >= this.MAX_ATTEMPTS) {
+        await this.prisma.verificationLog.updateMany({
+          where: { id: challengeId, status: VerificationStatus.PENDING },
+          data: { status: VerificationStatus.FAILED },
+        }).catch(() => {});
+      }
 
       throw new UnauthorizedException('Invalid OTP');
     }
@@ -392,19 +425,32 @@ export class OtpService {
       return data.userId;
     }
 
-    // Mark verified in VerificationLog
-    try {
-      await this.prisma.verificationLog.update({
-        where: { id: challengeId },
-        data: {
-          status: VerificationStatus.VERIFIED,
-          verifiedAt: new Date(),
-          attempts: data.attemptCount + 1,
-        },
-      });
-    } catch (_) {}
+    // Atomically consume PENDING -> VERIFIED to prevent concurrent OTP replay
+    if (typeof this.prisma.verificationLog.updateMany === 'function') {
+      const claim = await this.prisma.verificationLog
+        .updateMany({
+          where: {
+            id: challengeId,
+            status: VerificationStatus.PENDING,
+          },
+          data: {
+            status: VerificationStatus.VERIFIED,
+            verifiedAt: new Date(),
+          },
+        })
+        .catch(() => null);
 
-    // Consume challenge
+      if (claim && claim.count === 0) {
+        const existingLog = await this.prisma.verificationLog
+          .findUnique({ where: { id: challengeId } })
+          .catch(() => null);
+        if (existingLog) {
+          throw new UnauthorizedException('OTP challenge expired or already consumed');
+        }
+      }
+    }
+
+    // Consume cache/Redis challenge
     try {
       await this.redis.del(key);
     } catch (_) {}
@@ -448,16 +494,27 @@ export class OtpService {
       throw new HttpException('Maximum verification attempts exceeded. Please request a new code.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
+    const claimed = await this.prisma.verificationLog.updateMany({
+      where: {
+        id: log.id,
+        status: VerificationStatus.PENDING,
+        attempts: { lt: this.MAX_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed && claimed.count === 0) {
+      throw new HttpException('Maximum verification attempts exceeded. Please request a new code.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     const isValid = await argon2.verify(log.codeHash, code);
     if (!isValid) {
       const nextAttempts = log.attempts + 1;
-      await this.prisma.verificationLog.update({
-        where: { id: log.id },
-        data: {
-          attempts: nextAttempts,
-          ...(nextAttempts >= this.MAX_ATTEMPTS ? { status: VerificationStatus.FAILED } : {}),
-        },
-      }).catch(() => {});
+      if (nextAttempts >= this.MAX_ATTEMPTS) {
+        await this.prisma.verificationLog.update({
+          where: { id: log.id },
+          data: { status: VerificationStatus.FAILED },
+        }).catch(() => {});
+      }
       throw new BadRequestException('Invalid email verification code.');
     }
 
@@ -466,7 +523,6 @@ export class OtpService {
       data: {
         status: VerificationStatus.VERIFIED,
         verifiedAt: new Date(),
-        attempts: { increment: 1 },
       },
     });
 
@@ -514,16 +570,27 @@ export class OtpService {
       throw new HttpException('Maximum OTP attempts exceeded. Please request a new OTP.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
+    const claimed = await this.prisma.verificationLog.updateMany({
+      where: {
+        id: log.id,
+        status: VerificationStatus.PENDING,
+        attempts: { lt: this.MAX_ATTEMPTS },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed && claimed.count === 0) {
+      throw new HttpException('Maximum OTP attempts exceeded. Please request a new OTP.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     const isValid = await argon2.verify(log.codeHash, code);
     if (!isValid) {
       const nextAttempts = log.attempts + 1;
-      await this.prisma.verificationLog.update({
-        where: { id: log.id },
-        data: {
-          attempts: nextAttempts,
-          ...(nextAttempts >= this.MAX_ATTEMPTS ? { status: VerificationStatus.FAILED } : {}),
-        },
-      }).catch(() => {});
+      if (nextAttempts >= this.MAX_ATTEMPTS) {
+        await this.prisma.verificationLog.update({
+          where: { id: log.id },
+          data: { status: VerificationStatus.FAILED },
+        }).catch(() => {});
+      }
       throw new BadRequestException('Invalid mobile OTP.');
     }
 
@@ -532,7 +599,6 @@ export class OtpService {
       data: {
         status: VerificationStatus.VERIFIED,
         verifiedAt: new Date(),
-        attempts: { increment: 1 },
       },
     });
 

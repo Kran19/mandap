@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse, Organization } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { OrganizationsClientTable } from './client-table';
@@ -28,11 +29,11 @@ export default async function OrganizationsPage({
     if (search) query.set('search', search);
 
     response = await fetchApi<PaginatedResponse<Organization>>(`/api/v1/admin/organizations?${query.toString()}`);
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = "You do not have permission to view organizations.";
     } else {
-      errorMsg = error.message || "Failed to load organizations.";
+      errorMsg = getErrorMessage(error, "Failed to load organizations.");
     }
   }
 

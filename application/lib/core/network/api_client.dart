@@ -14,6 +14,10 @@ class ApiClient {
 
   ApiClient({required this.baseUrl, required this.tokenProvider});
 
+  void close() {
+    _client.close();
+  }
+
   Future<Map<String, String>> _getHeaders({bool requireAuth = true}) async {
     final headers = {
       'Content-Type': 'application/json',
@@ -31,29 +35,35 @@ class ApiClient {
 
   Future<http.Response> get(String endpoint, {bool requireAuth = true}) async {
     return _authenticatedRequest(
-      () async => _client.get(Uri.parse('$baseUrl$endpoint'), headers: await _getHeaders(requireAuth: requireAuth)),
+      () async => _client
+          .get(Uri.parse('$baseUrl$endpoint'), headers: await _getHeaders(requireAuth: requireAuth))
+          .timeout(const Duration(seconds: 15)),
       requireAuth: requireAuth,
     );
   }
 
   Future<http.Response> post(String endpoint, {Map<String, dynamic>? body, bool requireAuth = true}) async {
     return _authenticatedRequest(
-      () async => _client.post(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: await _getHeaders(requireAuth: requireAuth),
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      () async => _client
+          .post(
+            Uri.parse('$baseUrl$endpoint'),
+            headers: await _getHeaders(requireAuth: requireAuth),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(const Duration(seconds: 15)),
       requireAuth: requireAuth,
     );
   }
 
   Future<http.Response> patch(String endpoint, {Map<String, dynamic>? body, bool requireAuth = true}) async {
     return _authenticatedRequest(
-      () async => _client.patch(
-        Uri.parse('$baseUrl$endpoint'),
-        headers: await _getHeaders(requireAuth: requireAuth),
-        body: body != null ? jsonEncode(body) : null,
-      ),
+      () async => _client
+          .patch(
+            Uri.parse('$baseUrl$endpoint'),
+            headers: await _getHeaders(requireAuth: requireAuth),
+            body: body != null ? jsonEncode(body) : null,
+          )
+          .timeout(const Duration(seconds: 15)),
       requireAuth: requireAuth,
     );
   }
@@ -64,7 +74,7 @@ class ApiClient {
   }) async {
     try {
       // If a refresh is already in progress, wait for it before proceeding
-      if (_refreshCompleter != null) {
+      if (requireAuth && _refreshCompleter != null) {
         final success = await _refreshCompleter!.future;
         if (!success) {
           throw AuthenticationExpiredException('Refresh failed, session blocked');

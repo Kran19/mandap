@@ -59,6 +59,12 @@ class _TrussBoundaryPlannerScreenState extends State<TrussBoundaryPlannerScreen>
     );
   }
 
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
   Future<void> _handleEditDimensions() async {
     final params = await CreateTrussDialog.show(
       context,

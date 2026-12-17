@@ -102,4 +102,43 @@ describe('AdminSessionTimeout', () => {
     expect(fetch).toHaveBeenCalledWith('/api/auth/heartbeat', { method: 'POST' });
     expect(replaceMock).not.toHaveBeenCalled();
   });
+
+  it('preserves remaining countdown across page refreshes and ignores passive mouse/key events', async () => {
+    const startMs = Date.now() - 30 * 60 * 1000; // 30 minutes ago -> 01:30:00 left
+
+    const { unmount } = render(
+      <AdminSessionTimeout enabled={true} initialSessionStartMs={startMs}>
+        <Header user={mockUser} setSidebarOpen={vi.fn()} />
+      </AdminSessionTimeout>,
+    );
+
+    const pill = screen.getByTestId('admin-session-timer');
+    expect(pill).toHaveTextContent('01:30:00');
+
+    // Passive keydown (e.g., F5 / Ctrl+R) and mousemove must NOT reset timer to 02:00:00
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'F5' });
+      fireEvent.mouseMove(window);
+      vi.advanceTimersByTime(5000);
+    });
+    expect(pill).toHaveTextContent('01:29:55');
+
+    // Unmount and remount to simulate full page refresh
+    unmount();
+
+    render(
+      <AdminSessionTimeout enabled={true} initialSessionStartMs={startMs}>
+        <Header user={mockUser} setSidebarOpen={vi.fn()} />
+      </AdminSessionTimeout>,
+    );
+
+    const refreshedPill = screen.getByTestId('admin-session-timer');
+    expect(refreshedPill).toHaveTextContent('01:29:55');
+
+    // Explicit click still resets timer to 02:00:00
+    await act(async () => {
+      fireEvent.click(refreshedPill);
+    });
+    expect(refreshedPill).toHaveTextContent('02:00:00');
+  });
 });

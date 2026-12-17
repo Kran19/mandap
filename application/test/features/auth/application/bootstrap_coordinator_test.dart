@@ -103,7 +103,7 @@ void main() {
     expect(coordinator.current.destination, AppDestination.projects);
   });
 
-  test('grants 15-day fallback trial when legacy server returns null subscriptionStatus', () async {
+  test('fails closed (routes to authorizeBilling) when server returns null subscriptionStatus and no prior trial exists', () async {
     when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
     when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
     when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
@@ -122,10 +122,64 @@ void main() {
 
     await coordinator.bootstrap();
 
-    expect(coordinator.current.destination, AppDestination.projects);
-    expect(coordinator.isFreeTrial, isTrue);
-    expect(coordinator.remainingFreeDays, equals(15));
-    expect(coordinator.totalTrialDays, equals(15));
+    expect(coordinator.current.destination, AppDestination.authorizeBilling);
+    expect(coordinator.isFreeTrial, isFalse);
+    expect(coordinator.remainingFreeDays, equals(0));
+  });
+
+  test('does not allow local SharedPreferences subscribed flag to override server EXPIRED denial', () async {
+    SharedPreferences.setMockInitialValues({
+      'subscribed_exp_u2': true,
+      'autopay_subscribed_exp_u2': true,
+    });
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
+      id: 'exp_u2',
+      email: 'exp2@test.com',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_exp2',
+    ));
+    when(() => mockBillingRepository.getEntitlement('org_exp2')).thenAnswer((_) async => const EntitlementResult(
+      applicationAccess: false,
+      subscriptionStatus: 'EXPIRED',
+      remainingTrialDays: 0,
+      totalTrialDays: 15,
+      reason: 'TRIAL_EXPIRED',
+    ));
+
+    await coordinator.bootstrap();
+
+    expect(coordinator.current.destination, AppDestination.authorizeBilling);
+    expect(coordinator.isFreeTrial, isFalse);
+  });
+
+  test('clears user, billing, and local project keys on logout', () async {
+    SharedPreferences.setMockInitialValues({
+      'subscribed_u1': true,
+      'autopay_subscribed_u1': true,
+      'free_trial_end_u1': '2026-12-31T00:00:00.000Z',
+      'user_phone': '+919876543210',
+      'user_name': 'Test User',
+      'mandap_active_org_id': 'org_1',
+      'mandap_layout_p1': '{"nodes":[]}',
+    });
+    when(() => mockAuthRepository.clearTokens()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.logoutServer()).thenAnswer((_) async {});
+
+    await coordinator.logout();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('subscribed_u1'), isNull);
+    expect(prefs.getBool('autopay_subscribed_u1'), isNull);
+    expect(prefs.getString('free_trial_end_u1'), isNull);
+    expect(prefs.getString('user_phone'), isNull);
+    expect(prefs.getString('user_name'), isNull);
+    expect(prefs.getString('mandap_active_org_id'), isNull);
+    expect(prefs.getString('mandap_layout_p1'), isNull);
+    expect(coordinator.current.authState, AppAuthState.unauthenticated);
   });
 
   test('blocks user when server explicitly returns EXPIRED', () async {
@@ -146,6 +200,32 @@ void main() {
       totalTrialDays: 15,
       reason: 'TRIAL_EXPIRED',
     ));
+
+    await coordinator.bootstrap();
+
+    expect(coordinator.current.destination, AppDestination.authorizeBilling);
+    expect(coordinator.isFreeTrial, isFalse);
+    expect(coordinator.remainingFreeDays, equals(0));
+  });
+
+  test('fails closed when offline (entitlement == null) despite SharedPreferences trial markers', () async {
+    final futureEnd = DateTime.now().add(const Duration(days: 10)).toIso8601String();
+    SharedPreferences.setMockInitialValues({
+      'subscribed_offline_u1': true,
+      'free_trial_start_offline_u1': DateTime.now().toIso8601String(),
+      'free_trial_end_offline_u1': futureEnd,
+    });
+    when(() => mockAuthRepository.initialize()).thenAnswer((_) async {});
+    when(() => mockAuthRepository.getAccessToken()).thenAnswer((_) async => 'token');
+    when(() => mockAuthRepository.getMe()).thenAnswer((_) async => const AuthUser(
+      id: 'offline_u1',
+      email: 'offline@test.com',
+      emailVerified: true,
+      mobileVerified: true,
+      identityVerified: true,
+      organizationId: 'org_offline',
+    ));
+    when(() => mockBillingRepository.getEntitlement('org_offline')).thenAnswer((_) async => null);
 
     await coordinator.bootstrap();
 

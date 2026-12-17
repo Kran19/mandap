@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, MaxLength } from 'class-validator';
 
 export class VerifyEmailDto {
   @IsString()
@@ -26,4 +26,16 @@ export class VerifyIdentityDto {
   @IsString()
   @IsNotEmpty()
   identityReference!: string;
+}
+
+export class DeleteAccountRequestDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(200)
+  identifier!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reason?: string;
 }

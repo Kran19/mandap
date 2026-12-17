@@ -163,10 +163,12 @@ export class RazorpayProvider implements PaymentProvider {
   }
 
   async createSubscription(params: any): Promise<any> {
-    console.log("createSubscription params:", params);
     if (params.planId === 'plan_mock_monthly' || !this.instance) {
+      if (process.env.NODE_ENV === 'production') {
+        throw new InternalServerErrorException('Razorpay subscription plan is not configured');
+      }
       return {
-        id: 'sub_mock_' + Math.random().toString(36).substring(7),
+        id: 'sub_mock_' + crypto.randomBytes(6).toString('hex'),
         status: 'created',
         startAt: params.startAt,
       };

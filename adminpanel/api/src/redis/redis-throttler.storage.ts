@@ -46,6 +46,7 @@ interface FallbackEntry {
 @Injectable()
 export class RedisThrottlerStorage implements ThrottlerStorage {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
+  private readonly MAX_FALLBACK_ENTRIES = 10000;
   private readonly fallback = new Map<string, FallbackEntry>();
 
   constructor(private readonly redis: Redis) {}
@@ -97,11 +98,16 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     blockDurationMs: number,
   ): ThrottlerStorageRecord {
     const now = Date.now();
-    if (this.fallback.size > 10000) {
+    if (this.fallback.size >= this.MAX_FALLBACK_ENTRIES) {
       for (const [k, entry] of this.fallback.entries()) {
         if (entry.expiresAt <= now && entry.blockExpiresAt <= now) {
           this.fallback.delete(k);
         }
+      }
+      while (this.fallback.size >= this.MAX_FALLBACK_ENTRIES) {
+        const oldestKey = this.fallback.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.fallback.delete(oldestKey);
       }
     }
 

@@ -1,6 +1,7 @@
 'use server';
 
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/errors';
 import { revalidatePath } from 'next/cache';
 import {
   deleteUser as apiDeleteUser,
@@ -45,8 +46,8 @@ export async function createUserAction(data: {
     revalidatePath('/admin/users');
     revalidatePath('/admin');
     return { success: true, data: res };
-  } catch (error: any) {
-    return { error: error.message || 'Failed to create user.' };
+  } catch (error: unknown) {
+    return { error: getErrorMessage(error, 'Failed to create user.') };
   }
 }
 
@@ -69,7 +70,7 @@ export async function bulkExtendTrialAction(data: {
     revalidatePath('/admin/subscriptions');
     revalidatePath('/admin');
     return { success: true, data: res };
-  } catch (error: any) {
-    return { error: error.message || 'Failed to run bulk trial extension.' };
+  } catch (error: unknown) {
+    return { error: getErrorMessage(error, 'Failed to run bulk trial extension.') };
   }
 }

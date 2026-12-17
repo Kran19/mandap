@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { Clock, LogOut, ShieldCheck } from 'lucide-react';
 import { PremiumModal } from '@/components/ui/PremiumModal';
@@ -11,7 +11,37 @@ export const ADMIN_WARNING_BEFORE_LOGOUT_MS = 60 * 1000; // 60-second warning mo
 const LAST_ACTIVE_STORAGE_KEY = 'mandap_admin_last_active';
 const FORCE_LOGOUT_STORAGE_KEY = 'mandap_admin_force_logout';
 const HEARTBEAT_MIN_INTERVAL_MS = 5 * 60 * 1000; // Slide server cookie + refresh JWT at most every 5m
-const MOUSEMOVE_THROTTLE_MS = 10 * 1000;
+
+function resolveSessionStartMs(initialMs?: number | null): number {
+  const now = Date.now();
+  const validInitial =
+    typeof initialMs === 'number' && Number.isFinite(initialMs) && initialMs > 0 && initialMs <= now
+      ? initialMs
+      : null;
+
+  let validStored: number | null = null;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = Number(window.localStorage.getItem(LAST_ACTIVE_STORAGE_KEY));
+      if (Number.isFinite(raw) && raw > 0 && raw <= now) {
+        validStored = raw;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  if (validInitial !== null && validStored !== null) {
+    return Math.max(validInitial, validStored);
+  }
+  return validInitial ?? validStored ?? now;
+}
+
+function computeRemainingSeconds(startMs: number, now = Date.now()): number {
+  const remainingMs = ADMIN_IDLE_TIMEOUT_MS - (now - startMs);
+  if (remainingMs <= 0) return 0;
+  return Math.max(1, Math.ceil(remainingMs / 1000));
+}
 
 export function formatCountdownHms(totalSeconds: number): string {
   const clamped = Math.max(0, Math.floor(totalSeconds));
@@ -22,38 +52,62 @@ export function formatCountdownHms(totalSeconds: number): string {
 }
 
 interface SessionTimeoutContextValue {
-  remainingSeconds: number | null;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => number | null;
   resetSessionTimer: () => void;
 }
 
+const noopSubscribe = () => () => {};
+const nullSnapshot = () => null;
+
 const SessionTimeoutContext = createContext<SessionTimeoutContextValue>({
-  remainingSeconds: null,
+  subscribe: noopSubscribe,
+  getSnapshot: nullSnapshot,
   resetSessionTimer: () => {},
 });
 
 export function useSessionTimeout() {
-  return useContext(SessionTimeoutContext);
+  const ctx = useContext(SessionTimeoutContext);
+  const remainingSeconds = useSyncExternalStore(ctx.subscribe, ctx.getSnapshot, nullSnapshot);
+  return {
+    remainingSeconds,
+    resetSessionTimer: ctx.resetSessionTimer,
+  };
 }
 
 export default function AdminSessionTimeout({
   enabled,
+  initialSessionStartMs = null,
   children,
 }: {
   enabled: boolean;
+  initialSessionStartMs?: number | null;
   children?: React.ReactNode;
 }) {
   const router = useRouter();
   const [showWarning, setShowWarning] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(60);
-  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(
-    enabled ? ADMIN_IDLE_TIMEOUT_SECONDS : null,
+  const remainingSecondsRef = useRef<number | null>(
+    enabled ? computeRemainingSeconds(resolveSessionStartMs(initialSessionStartMs)) : null,
   );
+  const listenersRef = useRef<Set<() => void>>(new Set());
   const showWarningRef = useRef<boolean>(false);
   const lastActivityRef = useRef<number>(0);
-  const lastMouseMoveRef = useRef<number>(0);
   const lastHeartbeatRef = useRef<number>(0);
   const isLoggingOutRef = useRef<boolean>(false);
   const routerRef = useRef(router);
+
+  const updateRemainingSeconds = useCallback((next: number | null) => {
+    if (remainingSecondsRef.current === next) return;
+    remainingSecondsRef.current = next;
+    listenersRef.current.forEach((listener) => listener());
+  }, []);
+
+  useEffect(() => {
+    updateRemainingSeconds(
+      enabled ? computeRemainingSeconds(resolveSessionStartMs(initialSessionStartMs)) : null,
+    );
+  }, [enabled, initialSessionStartMs, updateRemainingSeconds]);
 
   useEffect(() => {
     showWarningRef.current = showWarning;
@@ -69,9 +123,10 @@ export default function AdminSessionTimeout({
       isLoggingOutRef.current = true;
       showWarningRef.current = false;
       setShowWarning(false);
-      setRemainingSeconds(0);
+      updateRemainingSeconds(0);
 
       try {
+        localStorage.removeItem(LAST_ACTIVE_STORAGE_KEY);
         localStorage.setItem(FORCE_LOGOUT_STORAGE_KEY, String(Date.now()));
       } catch {
         // Ignore storage restrictions
@@ -87,7 +142,7 @@ export default function AdminSessionTimeout({
         routerRef.current.refresh();
       }
     },
-    [],
+    [updateRemainingSeconds],
   );
 
   const sendHeartbeat = useCallback(async () => {
@@ -112,7 +167,7 @@ export default function AdminSessionTimeout({
 
       const now = Date.now();
       lastActivityRef.current = now;
-      setRemainingSeconds(ADMIN_IDLE_TIMEOUT_SECONDS);
+      updateRemainingSeconds(ADMIN_IDLE_TIMEOUT_SECONDS);
 
       try {
         localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
@@ -125,7 +180,7 @@ export default function AdminSessionTimeout({
       }
       void sendHeartbeat();
     },
-    [sendHeartbeat],
+    [sendHeartbeat, updateRemainingSeconds],
   );
 
   const recordActivityRef = useRef(recordActivity);
@@ -138,24 +193,23 @@ export default function AdminSessionTimeout({
   useEffect(() => {
     if (!enabled) return;
 
-    const now = Date.now();
-    lastActivityRef.current = now;
-    lastMouseMoveRef.current = now;
-    lastHeartbeatRef.current = now;
+    const startMs = resolveSessionStartMs(initialSessionStartMs);
+    lastActivityRef.current = startMs;
+    lastHeartbeatRef.current = startMs;
     try {
-      localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
+      localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(startMs));
     } catch {
       // Ignore storage errors
     }
 
-    const onUserActivity = () => recordActivityRef.current(false);
-    const onMouseMove = () => {
-      const t = Date.now();
-      if (t - lastMouseMoveRef.current >= MOUSEMOVE_THROTTLE_MS) {
-        lastMouseMoveRef.current = t;
-        recordActivityRef.current(false);
-      }
-    };
+    const initialRemaining = computeRemainingSeconds(startMs);
+    if (initialRemaining <= 0) {
+      updateRemainingSeconds(0);
+      void performAutoLogoutRef.current('session_timeout');
+      return;
+    }
+    updateRemainingSeconds(initialRemaining);
+
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         const elapsed = Date.now() - lastActivityRef.current;
@@ -178,20 +232,11 @@ export default function AdminSessionTimeout({
           lastActivityRef.current = synced;
           showWarningRef.current = false;
           setShowWarning(false);
-          const rem = Math.max(0, Math.ceil((ADMIN_IDLE_TIMEOUT_MS - (Date.now() - synced)) / 1000));
-          setRemainingSeconds(rem);
+          updateRemainingSeconds(computeRemainingSeconds(synced));
         }
       }
     };
 
-    const events: Array<keyof WindowEventMap> = [
-      'mousedown',
-      'keydown',
-      'scroll',
-      'touchstart',
-    ];
-    events.forEach((evt) => window.addEventListener(evt, onUserActivity, { passive: true }));
-    window.addEventListener('mousemove', onMouseMove, { passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('storage', onStorageSync);
 
@@ -211,14 +256,14 @@ export default function AdminSessionTimeout({
 
       const idleMs = Date.now() - latest;
       if (idleMs >= ADMIN_IDLE_TIMEOUT_MS) {
-        setRemainingSeconds(0);
+        updateRemainingSeconds(0);
         void performAutoLogoutRef.current('session_timeout');
         return;
       }
 
       const remainingMs = ADMIN_IDLE_TIMEOUT_MS - idleMs;
       const totalRemSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
-      setRemainingSeconds(totalRemSeconds);
+      updateRemainingSeconds(totalRemSeconds);
 
       if (remainingMs <= ADMIN_WARNING_BEFORE_LOGOUT_MS) {
         if (!showWarningRef.current) {
@@ -234,12 +279,10 @@ export default function AdminSessionTimeout({
 
     return () => {
       window.clearInterval(interval);
-      events.forEach((evt) => window.removeEventListener(evt, onUserActivity));
-      window.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('storage', onStorageSync);
     };
-  }, [enabled]);
+  }, [enabled, initialSessionStartMs, updateRemainingSeconds]);
 
   const handleStaySignedIn = useCallback(() => {
     showWarningRef.current = false;
@@ -247,10 +290,29 @@ export default function AdminSessionTimeout({
     recordActivity(true);
   }, [recordActivity]);
 
+  const subscribe = useCallback((listener: () => void) => {
+    listenersRef.current.add(listener);
+    return () => {
+      listenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const getSnapshot = useCallback(
+    () => (enabled ? remainingSecondsRef.current : null),
+    [enabled],
+  );
+
+  const contextValue = useMemo<SessionTimeoutContextValue>(
+    () => ({
+      subscribe,
+      getSnapshot,
+      resetSessionTimer: handleStaySignedIn,
+    }),
+    [subscribe, getSnapshot, handleStaySignedIn],
+  );
+
   return (
-    <SessionTimeoutContext.Provider
-      value={{ remainingSeconds: enabled ? remainingSeconds : null, resetSessionTimer: handleStaySignedIn }}
-    >
+    <SessionTimeoutContext.Provider value={contextValue}>
       {children}
 
       {enabled && (

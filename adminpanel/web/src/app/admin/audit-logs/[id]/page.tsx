@@ -2,6 +2,8 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { AuditLog } from '@/types';
 import { ArrowLeft } from 'lucide-react';
 
@@ -15,20 +17,26 @@ export default async function AuditLogDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'audit log ID');
+  } catch {
+    notFound();
+  }
 
   let auditLog: AuditLog | null = null;
   let errorMsg = null;
 
   try {
-    auditLog = await fetchApi<AuditLog>(`/api/v1/admin/audit-logs/${id}`);
-  } catch (error: any) {
-    if (error.status === 404) {
+    auditLog = await fetchApi<AuditLog>(`/api/v1/admin/audit-logs/${safeId}`);
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = 'You do not have permission to view this audit log.';
     } else {
-      errorMsg = error.message || 'Failed to load audit log.';
+      errorMsg = getErrorMessage(error, 'Failed to load audit log.');
     }
   }
 

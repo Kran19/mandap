@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -50,6 +51,23 @@ class PlaceholderScreen extends StatelessWidget {
   }
 }
 
+double? _parseBoundedDouble(String? raw, {double min = 0.1, double max = 10000.0}) {
+  if (raw == null || raw.isEmpty) return null;
+  final parsed = double.tryParse(raw);
+  if (parsed == null || !parsed.isFinite || parsed < min || parsed > max) {
+    return null;
+  }
+  return parsed;
+}
+
+String? _parseSafeProjectId(String? raw) {
+  if (raw == null || raw.isEmpty) return null;
+  if (!RegExp(r'^[a-zA-Z0-9_-]{1,64}$').hasMatch(raw)) {
+    return null;
+  }
+  return raw;
+}
+
 class AppRouter {
   static GoRouter createRouter(BootstrapCoordinator coordinator) {
     return GoRouter(
@@ -58,7 +76,9 @@ class AppRouter {
       redirect: (BuildContext context, GoRouterState state) {
         final current = coordinator.current;
         final path = state.uri.path;
-        debugPrint('DEBUG ROUTER: path=$path, authState=${current.authState}, destination=${current.destination}');
+        if (kDebugMode) {
+          debugPrint('DEBUG ROUTER: path=$path, authState=${current.authState}, destination=${current.destination}');
+        }
         
         // 1. Initializing state -> show splash
         if (current.authState == AppAuthState.initializing || current.destination == AppDestination.loading) {
@@ -66,10 +86,6 @@ class AppRouter {
         }
 
         final isPublicRoute = path == '/login' || path == '/register' || path == '/forgot-password';
-        final isOnboardingRoute = path == '/verify-email' || 
-                                  path == '/verify-mobile' || 
-                                  path == '/verify-identity' || 
-                                  path == '/billing/trial';
 
         // 2. Authentication Guard
         if (current.authState == AppAuthState.unauthenticated || current.authState == AppAuthState.authBlocked) {
@@ -84,41 +100,22 @@ class AppRouter {
            return '/onboarding-redirect'; // We'll route them to their actual state
         }
 
-        // 4. Verification/Onboarding Flow Routing
+        // 4. Default-Deny Verification / Onboarding / Entitlement Guard
         if (current.authState == AppAuthState.authenticated) {
-          // Force correct onboarding screen if they are on the wrong one
-          if (isOnboardingRoute) {
-            // Always allow accessing /billing/trial directly for testing/plan switching
-            if (path == '/billing/trial') {
-              return null;
-            }
-            final expectedPath = switch (current.destination) {
-               AppDestination.verifyEmail => '/verify-email',
-               AppDestination.verifyMobile => '/verify-mobile',
-               AppDestination.verifyIdentity => '/verify-identity',
-               AppDestination.authorizeBilling => '/billing/trial',
-               AppDestination.projects => '/modules',
-               AppDestination.blocked => '/blocked',
-               _ => '/',
-            };
-            if (path != expectedPath) {
+          final expectedPath = switch (current.destination) {
+            AppDestination.verifyEmail => '/verify-email',
+            AppDestination.verifyMobile => '/verify-mobile',
+            AppDestination.verifyIdentity => '/verify-identity',
+            AppDestination.authorizeBilling => '/billing/trial',
+            AppDestination.projects => '/modules',
+            AppDestination.blocked => '/blocked',
+            _ => '/',
+          };
+
+          if (current.destination != AppDestination.projects) {
+            if (path != expectedPath && path != '/onboarding-redirect') {
               return expectedPath;
             }
-          }
-          // If trying to access protected App routes, Enforce Entitlement Guard
-          final isAppRoute = path == '/modules' ||
-                             path.startsWith('/modules') ||
-                             path.startsWith('/projects') ||
-                             path.startsWith('/editor') ||
-                             path.startsWith('/component-wizard') ||
-                             path.startsWith('/pole-calculator') ||
-                             path.startsWith('/stage-calculator') ||
-                             path.startsWith('/flooring-calculator') ||
-                             path.startsWith('/truss-boundary');
-
-          if (current.destination != AppDestination.projects && isAppRoute) {
-             // Block application access until onboarding/entitlement is complete
-             return '/billing/trial';
           }
 
           // Let them go to the specific redirect handler if they need to be routed
@@ -243,20 +240,17 @@ class AppRouter {
         GoRoute(
           path: '/truss-wizard',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'];
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
             return TrussConfigurationWizardScreen(existingProjectId: projectId);
           },
         ),
         GoRoute(
           path: '/truss-planner',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'];
-            final trussSizeStr = state.uri.queryParameters['trussSize'];
-            final widthStr = state.uri.queryParameters['width'];
-            final lengthStr = state.uri.queryParameters['length'];
-            final trussSize = trussSizeStr != null ? double.tryParse(trussSizeStr) : null;
-            final width = widthStr != null ? double.tryParse(widthStr) : null;
-            final length = lengthStr != null ? double.tryParse(lengthStr) : null;
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
+            final trussSize = _parseBoundedDouble(state.uri.queryParameters['trussSize']);
+            final width = _parseBoundedDouble(state.uri.queryParameters['width']);
+            final length = _parseBoundedDouble(state.uri.queryParameters['length']);
             return MandapEditorScreen(
               projectId: projectId ?? 'new',
               initialTrussSize: trussSize,
@@ -273,17 +267,13 @@ class AppRouter {
         GoRoute(
           path: '/editor',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'] ?? 'new';
-            final trussSizeStr = state.uri.queryParameters['trussSize'];
-            final calcSizeStr = state.uri.queryParameters['calcSize'];
-            final widthStr = state.uri.queryParameters['width'];
-            final lengthStr = state.uri.queryParameters['length'];
-            final trussSize = trussSizeStr != null ? double.tryParse(trussSizeStr) : null;
-            final calcSize = calcSizeStr != null ? double.tryParse(calcSizeStr) : null;
-            final width = widthStr != null ? double.tryParse(widthStr) : null;
-            final length = lengthStr != null ? double.tryParse(lengthStr) : null;
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']) ?? 'new';
+            final trussSize = _parseBoundedDouble(state.uri.queryParameters['trussSize']);
+            final calcSize = _parseBoundedDouble(state.uri.queryParameters['calcSize']);
+            final width = _parseBoundedDouble(state.uri.queryParameters['width']);
+            final length = _parseBoundedDouble(state.uri.queryParameters['length']);
             return MandapEditorScreen(
-              projectId: projectId ?? 'new',
+              projectId: projectId,
               initialTrussSize: trussSize,
               initialCalculationUnitSize: calcSize,
               initialPlotWidth: width,
@@ -294,17 +284,17 @@ class AppRouter {
         GoRoute(
           path: '/component-wizard',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'] ?? 'new';
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']) ?? 'new';
             return ComponentWizardScreen(projectId: projectId);
           },
         ),
         GoRoute(
           path: '/pole',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'];
-            final len = double.tryParse(state.uri.queryParameters['length'] ?? '');
-            final wid = double.tryParse(state.uri.queryParameters['width'] ?? '');
-            final pipe = double.tryParse(state.uri.queryParameters['pipeSize'] ?? '');
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
+            final len = _parseBoundedDouble(state.uri.queryParameters['length']);
+            final wid = _parseBoundedDouble(state.uri.queryParameters['width']);
+            final pipe = _parseBoundedDouble(state.uri.queryParameters['pipeSize']);
             return PoleCalculatorScreen(
               projectId: projectId ?? 'new',
               initialLength: len,
@@ -316,11 +306,11 @@ class AppRouter {
         GoRoute(
           path: '/stage',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'];
-            final len = double.tryParse(state.uri.queryParameters['length'] ?? '');
-            final wid = double.tryParse(state.uri.queryParameters['width'] ?? '');
-            final tl = double.tryParse(state.uri.queryParameters['tableLength'] ?? '');
-            final tw = double.tryParse(state.uri.queryParameters['tableWidth'] ?? '');
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
+            final len = _parseBoundedDouble(state.uri.queryParameters['length']);
+            final wid = _parseBoundedDouble(state.uri.queryParameters['width']);
+            final tl = _parseBoundedDouble(state.uri.queryParameters['tableLength']);
+            final tw = _parseBoundedDouble(state.uri.queryParameters['tableWidth']);
             return StageCalculatorScreen(
               projectId: projectId ?? 'new',
               initialLength: len,
@@ -333,11 +323,11 @@ class AppRouter {
         GoRoute(
           path: '/flooring',
           builder: (context, state) {
-            final projectId = state.uri.queryParameters['projectId'];
-            final len = double.tryParse(state.uri.queryParameters['length'] ?? '');
-            final wid = double.tryParse(state.uri.queryParameters['width'] ?? '');
-            final cl = double.tryParse(state.uri.queryParameters['carpetLength'] ?? '');
-            final cw = double.tryParse(state.uri.queryParameters['carpetWidth'] ?? '');
+            final projectId = _parseSafeProjectId(state.uri.queryParameters['projectId']);
+            final len = _parseBoundedDouble(state.uri.queryParameters['length']);
+            final wid = _parseBoundedDouble(state.uri.queryParameters['width']);
+            final cl = _parseBoundedDouble(state.uri.queryParameters['carpetLength']);
+            final cw = _parseBoundedDouble(state.uri.queryParameters['carpetWidth']);
             return FlooringCalculatorScreen(
               projectId: projectId ?? 'new',
               initialLength: len,

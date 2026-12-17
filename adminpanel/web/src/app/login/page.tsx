@@ -36,6 +36,7 @@ export default function LoginPage() {
   useEffect(() => {
     try {
       localStorage.removeItem('mandap_admin_force_logout');
+      localStorage.removeItem('mandap_admin_last_active');
     } catch {
       // Ignore storage errors
     }
@@ -63,10 +64,15 @@ export default function LoginPage() {
         return;
       }
 
+      try {
+        localStorage.removeItem('mandap_admin_last_active');
+      } catch {
+        // Ignore storage errors
+      }
       router.push('/admin');
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'An unexpected error occurred.');
     }
   };
 

@@ -11,11 +11,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async onModuleInit() {
     await this.$connect();
-    try {
-      await this.$executeRawUnsafe(`ALTER TABLE "User" ALTER COLUMN "email" DROP NOT NULL;`);
-    } catch (e: any) {
-      this.logger.warn(`Schema self-healing note: ${e.message}`);
-    }
   }
 
   async onModuleDestroy() {

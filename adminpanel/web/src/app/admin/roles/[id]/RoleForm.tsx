@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AdminRoleModel } from '@/types';
+import { getErrorMessage } from '@/lib/errors';
 import { saveRole } from './actions';
 
 const roleSchema = z.object({
@@ -19,7 +20,7 @@ type RoleFormValues = z.infer<typeof roleSchema>;
 
 interface RoleFormProps {
   initialData?: AdminRoleModel;
-  allPermissions: any[];
+  allPermissions: Array<string | { action: string }>;
 }
 
 export default function RoleForm({ initialData, allPermissions }: RoleFormProps) {
@@ -27,7 +28,7 @@ export default function RoleForm({ initialData, allPermissions }: RoleFormProps)
   const [error, setError] = useState<string | null>(null);
 
   const form = useForm<RoleFormValues>({
-    resolver: zodResolver(roleSchema) as any,
+    resolver: zodResolver(roleSchema) as unknown as Resolver<RoleFormValues>,
     defaultValues: initialData ? {
       name: initialData.name,
       description: initialData.description || '',
@@ -50,8 +51,8 @@ export default function RoleForm({ initialData, allPermissions }: RoleFormProps)
       
       router.push('/admin/roles');
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
     }
   };
 
@@ -66,7 +67,7 @@ export default function RoleForm({ initialData, allPermissions }: RoleFormProps)
   };
 
   return (
-    <form onSubmit={form.handleSubmit(onSubmit as any)} className="space-y-6 bg-white p-6 shadow-sm ring-1 ring-gray-900/5 sm:rounded-xl">
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6 bg-white p-6 shadow-sm ring-1 ring-gray-900/5 sm:rounded-xl">
       {error && <div className="rounded-md bg-red-50 p-4 text-sm text-red-800">{error}</div>}
       
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">

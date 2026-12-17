@@ -328,6 +328,7 @@ class _StageCalculatorScreenContentState extends State<_StageCalculatorScreenCon
               width: 24,
               height: 24,
               fit: BoxFit.cover,
+              cacheWidth: 96,
               errorBuilder: (context, error, stackTrace) => Container(
                 width: 24,
                 height: 24,

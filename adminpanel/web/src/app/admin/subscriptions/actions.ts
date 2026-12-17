@@ -1,6 +1,8 @@
 'use server';
 
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { revalidatePath } from 'next/cache';
 
 export async function extendSubscriptionAction(
@@ -14,7 +16,8 @@ export async function extendSubscriptionAction(
   },
 ) {
   try {
-    await fetchApi(`/api/v1/admin/subscriptions/${subscriptionId}/extend`, {
+    const safeSubscriptionId = assertSafeId(subscriptionId, 'subscription ID');
+    await fetchApi(`/api/v1/admin/subscriptions/${safeSubscriptionId}/extend`, {
       method: 'POST',
       body: JSON.stringify({
         mode: options?.mode ?? 'add',
@@ -29,10 +32,10 @@ export async function extendSubscriptionAction(
     revalidatePath('/admin/users');
     revalidatePath('/admin');
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to extend subscriptions.' };
     }
-    return { error: error.message || 'Failed to extend subscription.' };
+    return { error: getErrorMessage(error, 'Failed to extend subscription.') };
   }
 }

@@ -20,22 +20,26 @@ export default async function PaymentsPage({
   const search = params.search || '';
   const status = params.status || '';
 
-  let user: CurrentAdminUser | null = null;
-  try {
-    user = await fetchApi<CurrentAdminUser>('/api/v1/admin/me');
-  } catch {}
-  const canRefund = user ? hasPermission(user, AdminPermissions.REFUNDS_CREATE) : false;
+  const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
+  if (search) query.set('search', search);
+  if (status) query.set('status', status);
 
   let errorMsg = null;
   let response: PaginatedResponse<AdminPaymentRow> | null = null;
 
-  try {
-    const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
-    if (search) query.set('search', search);
-    if (status) query.set('status', status);
-    response = await fetchApi<PaginatedResponse<AdminPaymentRow>>(`/api/v1/admin/payments?${query.toString()}`);
-  } catch (error: any) {
-    errorMsg = error.message || 'Failed to load payments.';
+  const [userRes, paymentsRes] = await Promise.allSettled([
+    fetchApi<CurrentAdminUser>('/api/v1/admin/me'),
+    fetchApi<PaginatedResponse<AdminPaymentRow>>(`/api/v1/admin/payments?${query.toString()}`),
+  ]);
+
+  const user = userRes.status === 'fulfilled' ? userRes.value : null;
+  const canRefund = user ? hasPermission(user, AdminPermissions.REFUNDS_CREATE) : false;
+
+  if (paymentsRes.status === 'fulfilled') {
+    response = paymentsRes.value;
+  } else {
+    const err = paymentsRes.reason as { message?: string } | undefined;
+    errorMsg = err?.message || 'Failed to load payments.';
   }
 
   return (

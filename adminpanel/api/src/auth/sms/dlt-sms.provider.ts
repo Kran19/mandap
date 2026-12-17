@@ -6,22 +6,20 @@ export class DltSmsProvider implements SmsProvider {
   private readonly logger = new Logger(DltSmsProvider.name);
 
   private readonly uri = process.env.DLT_GATEWAY_URL || 'https://allsmssolution.in/sms-panel/api/http/index.php';
-  private readonly username = process.env.DLT_USERNAME || 'REDACTED_DLT_USERNAME';
-  private readonly apikey = process.env.DLT_APIKEY || 'REDACTED_DLT_APIKEY';
+  private readonly username = process.env.DLT_USERNAME || '';
+  private readonly apikey = process.env.DLT_APIKEY || '';
   private readonly senderId = process.env.DLT_SENDER_ID || 'TXXTOO';
   private readonly templateId = process.env.DLT_TEMPLATE_ID || '1607100000000313742';
   private readonly entityId = process.env.DLT_ENTITY_ID || '1401805350000060162';
   private readonly route = process.env.DLT_ROUTE || 'TRANS';
 
   constructor() {
-    const strict = process.env.REQUIRE_STRICT_ENV === 'true';
-    if (!process.env.DLT_APIKEY || !process.env.DLT_USERNAME) {
+    const strict = process.env.REQUIRE_STRICT_ENV === 'true' || process.env.NODE_ENV === 'production';
+    if (!this.username || !this.apikey) {
       if (strict) {
-        throw new Error('DLT_USERNAME and DLT_APIKEY must be set when REQUIRE_STRICT_ENV=true.');
+        throw new Error('DLT_USERNAME and DLT_APIKEY must be set in production or when REQUIRE_STRICT_ENV=true.');
       }
-      if (process.env.NODE_ENV === 'production') {
-        this.logger.warn('DLT_USERNAME / DLT_APIKEY not set in environment; configure explicit credentials in .env.');
-      }
+      this.logger.warn('DLT_USERNAME / DLT_APIKEY not set in environment; SMS dispatch is disabled.');
     }
   }
 
@@ -50,6 +48,14 @@ export class DltSmsProvider implements SmsProvider {
   }
 
   async sendOtpSms(phone: string, otp: string, candidateName?: string): Promise<SmsSendResult> {
+    if (!this.username || !this.apikey) {
+      this.logger.error('[DLT SMS] Gateway credentials not configured; cannot send OTP SMS.');
+      return {
+        success: false,
+        statusSummary: 'SMS gateway credentials not configured',
+      };
+    }
+
     const cleanNumber = this.cleanPhone(phone);
     const message = this.buildOtpMessage(candidateName || 'Candidate', otp);
 
@@ -137,6 +143,11 @@ export class DltSmsProvider implements SmsProvider {
   }
 
   async sendSms(phone: string, message: string): Promise<boolean> {
+    if (!this.username || !this.apikey) {
+      this.logger.error('[DLT SMS] Gateway credentials not configured; cannot send SMS.');
+      return false;
+    }
+
     const cleanNumber = this.cleanPhone(phone);
     const postData = new URLSearchParams({
       username: this.username,

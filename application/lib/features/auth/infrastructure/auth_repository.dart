@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -66,19 +68,26 @@ class AuthRepository implements AuthTokenProvider {
   static const String _refreshTokenKey = 'mandap_refresh_token';
 
   SessionData _currentSession = const SessionData();
+  Completer<bool>? _refreshCompleter;
 
   final String baseUrl;
 
   AuthRepository({required this.baseUrl});
 
   Future<void> initialize() async {
-    final access = await _secureStorage.read(key: _accessTokenKey);
-    final refresh = await _secureStorage.read(key: _refreshTokenKey);
+    try {
+      final access = await _secureStorage.read(key: _accessTokenKey);
+      final refresh = await _secureStorage.read(key: _refreshTokenKey);
 
-    _currentSession = SessionData(
-      accessToken: access,
-      refreshToken: refresh,
-    );
+      _currentSession = SessionData(
+        accessToken: access,
+        refreshToken: refresh,
+      );
+    } on PlatformException {
+      await clearTokens();
+    } catch (_) {
+      _currentSession = const SessionData();
+    }
   }
 
   @override
@@ -86,10 +95,26 @@ class AuthRepository implements AuthTokenProvider {
     return _currentSession.accessToken;
   }
 
+  Future<void> logoutServer() async {
+    final refresh = _currentSession.refreshToken;
+    if (refresh == null || refresh.isEmpty) return;
+    try {
+      await http
+          .post(
+            Uri.parse('$baseUrl/auth/logout'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refreshToken': refresh}),
+          )
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   @override
   Future<void> clearTokens() async {
-    await _secureStorage.delete(key: _accessTokenKey);
-    await _secureStorage.delete(key: _refreshTokenKey);
+    try {
+      await _secureStorage.delete(key: _accessTokenKey);
+      await _secureStorage.delete(key: _refreshTokenKey);
+    } catch (_) {}
 
     _currentSession = const SessionData();
   }
@@ -106,38 +131,60 @@ class AuthRepository implements AuthTokenProvider {
 
   @override
   Future<bool> refreshToken() async {
-    final currentRefresh = _currentSession.refreshToken;
-    if (currentRefresh == null) {
-      await clearTokens();
-      return false;
+    if (_refreshCompleter != null) {
+      return _refreshCompleter!.future;
     }
+
+    final completer = Completer<bool>();
+    _refreshCompleter = completer;
 
     try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/auth/refresh'),
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: jsonEncode({
-          'refreshToken': currentRefresh,
-        }),
-      );
-
-      if (response.statusCode == 201 || response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final newAccess = data['accessToken'];
-        final newRefresh = data['refreshToken'];
-
-        await saveTokens(newAccess, newRefresh ?? currentRefresh);
-        return true;
+      final currentRefresh = _currentSession.refreshToken;
+      if (currentRefresh == null) {
+        await clearTokens();
+        completer.complete(false);
+        return false;
       }
-    } catch (_) {
-      // Network error during refresh, retain tokens for retry
-      return false;
-    }
 
-    await clearTokens();
-    return false;
+      try {
+        final response = await http
+            .post(
+              Uri.parse('$baseUrl/auth/refresh'),
+              headers: {
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({
+                'refreshToken': currentRefresh,
+              }),
+            )
+            .timeout(const Duration(seconds: 10));
+
+        if (response.statusCode == 201 || response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          final newAccess = data['accessToken'];
+          final newRefresh = data['refreshToken'];
+
+          await saveTokens(newAccess, newRefresh ?? currentRefresh);
+          completer.complete(true);
+          return true;
+        }
+      } catch (_) {
+        // Network/timeout error during refresh: retain tokens for retry
+        completer.complete(false);
+        return false;
+      }
+
+      await clearTokens();
+      completer.complete(false);
+      return false;
+    } finally {
+      if (!completer.isCompleted) {
+        completer.complete(false);
+      }
+      if (identical(_refreshCompleter, completer)) {
+        _refreshCompleter = null;
+      }
+    }
   }
 
   // ── V2 Phone Auth ────────────────────────────────────────────────────────
@@ -253,38 +300,13 @@ class AuthRepository implements AuthTokenProvider {
       cleanPhone = '+91$cleanPhone';
     }
 
-    // 1. Try dedicated check-phone endpoint if available
+    // Query dedicated check-phone endpoint (no /auth/register probe fallback)
     try {
       final checkUri = Uri.parse('$baseUrl/auth/check-phone?phone=${Uri.encodeComponent(cleanPhone)}');
       final checkRes = await http.get(checkUri).timeout(const Duration(seconds: 3));
       if (checkRes.statusCode == 200) {
         final data = jsonDecode(checkRes.body);
         return data['registered'] == true;
-      }
-    } catch (_) {}
-
-    // 2. Probing fallback against /auth/register:
-    // Uses a safe probe with length >= 8 password and rollback sentinel.
-    // If the phone is registered, the backend immediately throws 400 "Phone number already in use."
-    // before the database insert. If not registered, the transaction safely aborts without creating user.
-    try {
-      final response = await http.post(
-        Uri.parse('$baseUrl/auth/register'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'phone': cleanPhone,
-          'password': 'ProbeSentinel@2026',
-          'firstName': 'Probe\x00Sentinel',
-        }),
-      ).timeout(const Duration(seconds: 12));
-
-      if (response.statusCode == 400) {
-        final data = jsonDecode(response.body);
-        final msg = data['message'];
-        if (msg == 'Phone number already in use.' ||
-            (msg is List && msg.contains('Phone number already in use.'))) {
-          return true;
-        }
       }
     } catch (_) {}
 
@@ -401,7 +423,7 @@ class AuthRepository implements AuthTokenProvider {
       var request = http.MultipartRequest('POST', Uri.parse('$baseUrl/auth/upload'));
       request.headers['Authorization'] = 'Bearer $access';
       request.files.add(await http.MultipartFile.fromPath('file', filePath));
-      var response = await request.send();
+      var response = await request.send().timeout(const Duration(seconds: 15));
       if (response.statusCode == 201 || response.statusCode == 200) {
         var responseData = await response.stream.bytesToString();
         var data = jsonDecode(responseData);
@@ -420,7 +442,7 @@ class AuthRepository implements AuthTokenProvider {
       final response = await http.post(
         Uri.parse('$baseUrl/auth/email/send-code'),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $access'},
-      );
+      ).timeout(const Duration(seconds: 15));
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (_) {
       return false;
@@ -435,7 +457,7 @@ class AuthRepository implements AuthTokenProvider {
         Uri.parse('$baseUrl/auth/email/verify'),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $access'},
         body: jsonEncode({'token': token}),
-      );
+      ).timeout(const Duration(seconds: 15));
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (_) {
       return false;
@@ -450,7 +472,7 @@ class AuthRepository implements AuthTokenProvider {
         Uri.parse('$baseUrl/auth/mobile/send-otp'),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $access'},
         body: jsonEncode({'phone': phone}),
-      );
+      ).timeout(const Duration(seconds: 15));
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (_) {
       return false;
@@ -465,7 +487,7 @@ class AuthRepository implements AuthTokenProvider {
         Uri.parse('$baseUrl/auth/mobile/verify-otp'),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $access'},
         body: jsonEncode({'phone': phone, 'code': code}),
-      );
+      ).timeout(const Duration(seconds: 15));
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (_) {
       return false;
@@ -480,14 +502,14 @@ class AuthRepository implements AuthTokenProvider {
         Uri.parse('$baseUrl/auth/identity/verify'),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $access'},
         body: jsonEncode({'identityReference': identityReference}),
-      );
+      ).timeout(const Duration(seconds: 15));
       return response.statusCode == 200 || response.statusCode == 201;
     } catch (_) {
       return false;
     }
   }
 
-  Future<AuthUser?> getMe() async {
+  Future<AuthUser?> getMe({bool isRetry = false}) async {
     final token = await getAccessToken();
     if (token == null) return null;
 
@@ -497,15 +519,15 @@ class AuthRepository implements AuthTokenProvider {
         headers: {
           'Authorization': 'Bearer $token',
         },
-      );
+      ).timeout(const Duration(seconds: 15));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);
         return AuthUser.fromJson(data);
-      } else if (response.statusCode == 401) {
+      } else if (response.statusCode == 401 && !isRetry) {
         final refreshed = await refreshToken();
         if (refreshed) {
-          return getMe();
+          return await getMe(isRetry: true);
         }
       }
     } catch (_) {

@@ -33,7 +33,20 @@ export class AdminVerificationLogsService {
         skip,
         take: limit,
         orderBy: { createdAt: 'desc' },
-        include: {
+        select: {
+          id: true,
+          userId: true,
+          identifier: true,
+          channel: true,
+          purpose: true,
+          status: true,
+          attempts: true,
+          gatewayMsgId: true,
+          gatewayStatus: true,
+          metadata: true,
+          expiresAt: true,
+          verifiedAt: true,
+          createdAt: true,
           user: {
             select: {
               id: true,
@@ -86,8 +99,32 @@ export class AdminVerificationLogsService {
   async findOne(id: string) {
     const log = await this.prisma.verificationLog.findUnique({
       where: { id },
-      include: {
-        user: true,
+      select: {
+        id: true,
+        userId: true,
+        identifier: true,
+        channel: true,
+        purpose: true,
+        status: true,
+        attempts: true,
+        gatewayMsgId: true,
+        gatewayStatus: true,
+        metadata: true,
+        expiresAt: true,
+        verifiedAt: true,
+        createdAt: true,
+        user: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            phone: true,
+            email: true,
+            status: true,
+            mobileVerifiedAt: true,
+            emailVerifiedAt: true,
+          },
+        },
       },
     });
 

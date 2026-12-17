@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Search, CalendarPlus, SlidersHorizontal } from 'lucide-react';
 import { useTableQueryParams } from '@/lib/use-table-query';
 import { extendSubscriptionAction } from './actions';
+import { getErrorMessage } from '@/lib/errors';
 import { useConfirm } from '@/components/ui/ConfirmDialogProvider';
 import { PremiumModal } from '@/components/ui/PremiumModal';
 
@@ -82,8 +83,8 @@ export function SubscriptionsClientTable({
         setSuccess(`Added +${addDays} trial days for ${label}.`);
         router.refresh();
       }
-    } catch (e: any) {
-      setError(e.message || 'Failed to extend subscription.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Failed to extend subscription.'));
     } finally {
       setExtendingId(null);
     }
@@ -116,8 +117,8 @@ export function SubscriptionsClientTable({
         setSuccess('Subscription updated successfully.');
         router.refresh();
       }
-    } catch (e: any) {
-      setError(e.message || 'Failed to update subscription.');
+    } catch (e: unknown) {
+      setError(getErrorMessage(e, 'Failed to update subscription.'));
     } finally {
       setExtendingId(null);
     }
@@ -215,7 +216,11 @@ export function SubscriptionsClientTable({
               setEditingRow(row);
               setMode('add');
               setDays('15');
-              setStatusTarget((row.computedStatus as any) || 'TRIALING');
+              setStatusTarget(
+                (['TRIALING', 'ACTIVE', 'EXPIRED', 'CANCELLED'].includes(row.computedStatus || '')
+                  ? row.computedStatus
+                  : 'TRIALING') as 'TRIALING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED',
+              );
             }}
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-white px-2.5 py-1.5 text-xs font-semibold text-gray-800 ring-1 ring-gray-300 hover:bg-gray-50"
           >
@@ -304,7 +309,7 @@ export function SubscriptionsClientTable({
             <label className="block text-xs font-medium text-gray-700 mb-1">Mode</label>
             <select
               value={mode}
-              onChange={(e) => setMode(e.target.value as any)}
+              onChange={(e) => setMode(e.target.value as 'add' | 'set_days' | 'set_end_date' | 'set_status')}
               className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
               <option value="add">Add Days (+)</option>
@@ -342,7 +347,7 @@ export function SubscriptionsClientTable({
             <label className="block text-xs font-medium text-gray-700 mb-1">Status</label>
             <select
               value={statusTarget}
-              onChange={(e) => setStatusTarget(e.target.value as any)}
+              onChange={(e) => setStatusTarget(e.target.value as 'TRIALING' | 'ACTIVE' | 'EXPIRED' | 'CANCELLED')}
               className="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm bg-white focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
             >
               <option value="TRIALING">TRIALING</option>

@@ -97,32 +97,37 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
     final projectsRepo = context.read<ProjectsRepository>();
     final nameController = TextEditingController(text: 'New Project');
     final descController = TextEditingController();
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => _CreateProjectDialog(
-        nameController: nameController,
-        descController: descController,
-      ),
-    );
-    if (result != true || !mounted) return;
-    setState(() => _isCreating = true);
     try {
-      final project = await projectsRepo.createProject(
-        coordinator.current.user!.organizationId!,
-        nameController.text.trim().isEmpty ? 'New Project' : nameController.text.trim(),
-        descController.text.trim().isEmpty ? null : descController.text.trim(),
+      final result = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => _CreateProjectDialog(
+          nameController: nameController,
+          descController: descController,
+        ),
       );
-      if (mounted) context.go('/editor?projectId=${project.id}');
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed to create project: $e'),
-          backgroundColor: Colors.red.shade700,
-          behavior: SnackBarBehavior.floating,
-        ));
+      if (result != true || !mounted) return;
+      setState(() => _isCreating = true);
+      try {
+        final project = await projectsRepo.createProject(
+          coordinator.current.user!.organizationId!,
+          nameController.text.trim().isEmpty ? 'New Project' : nameController.text.trim(),
+          descController.text.trim().isEmpty ? null : descController.text.trim(),
+        );
+        if (mounted) context.go('/editor?projectId=${project.id}');
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Failed to create project: $e'),
+            backgroundColor: Colors.red.shade700,
+            behavior: SnackBarBehavior.floating,
+          ));
+        }
+      } finally {
+        if (mounted) setState(() => _isCreating = false);
       }
     } finally {
-      if (mounted) setState(() => _isCreating = false);
+      nameController.dispose();
+      descController.dispose();
     }
   }
 
@@ -286,8 +291,7 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
                   label: 'Logout',
                   isDestructive: true,
                   onTap: () async {
-                    await coordinator.authRepository.clearTokens();
-                    await coordinator.bootstrap();
+                    await coordinator.logout();
                   },
                 ),
           const SizedBox(height: 16),
@@ -415,8 +419,7 @@ class _ProjectsDashboardScreenState extends State<ProjectsDashboardScreen>
           } else if (index == 2) {
             _showSettings();
           } else if (index == 3) {
-            await coordinator.authRepository.clearTokens();
-            await coordinator.bootstrap();
+            await coordinator.logout();
           }
         },
       ),

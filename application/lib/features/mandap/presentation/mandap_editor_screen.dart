@@ -214,6 +214,7 @@ class MandapEditorScreenState extends State<MandapEditorScreen> {
 
   @override
   void dispose() {
+    _syncService?.dispose();
     controller.removeListener(_onControllerUpdate);
     controller.dispose();
     controller3D.dispose();

@@ -223,6 +223,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             child: Image.asset(
               'assets/images/bg1.png',
               fit: BoxFit.cover,
+              cacheWidth: 900,
               errorBuilder: (_, __, ___) => Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(

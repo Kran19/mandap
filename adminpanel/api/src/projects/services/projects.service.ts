@@ -47,7 +47,17 @@ export class ProjectsService {
       throw new ForbiddenException('Organization ID mismatch');
     }
 
+    const access = await this.entitlementService.getApplicationAccess(orgId);
+    if (!access.applicationAccess) {
+      throw new ForbiddenException('Active subscription or trial is required.');
+    }
+
     return this.prisma.$transaction(async (tx) => {
+      // Lock organization row to serialize project creation against max_projects limit
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${orgId} FOR UPDATE`;
+      }
+
       // Enforce max_projects limit
       const maxProjects = await this.entitlementService.getLimit(orgId, 'max_projects');
       if (maxProjects !== null) {
@@ -114,6 +124,11 @@ export class ProjectsService {
   }
 
   async update(actorId: string, orgId: string, projectId: string, dto: UpdateProjectDto) {
+    const access = await this.entitlementService.getApplicationAccess(orgId);
+    if (!access.applicationAccess) {
+      throw new ForbiddenException('Active subscription or trial is required.');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const project = await tx.project.findFirst({
         where: { id: projectId, organizationId: orgId },
@@ -161,6 +176,11 @@ export class ProjectsService {
   }
 
   async restore(actorId: string, orgId: string, projectId: string) {
+    const access = await this.entitlementService.getApplicationAccess(orgId);
+    if (!access.applicationAccess) {
+      throw new ForbiddenException('Active subscription or trial is required.');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const project = await tx.project.findFirst({
         where: { id: projectId, organizationId: orgId },

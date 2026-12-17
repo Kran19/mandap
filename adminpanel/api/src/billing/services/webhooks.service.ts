@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma.service.js';
 import type { PaymentProvider } from '../providers/payment-provider.interface.js';
 import { PaymentsService } from './payments.service.js';
 import { SubscriptionsService } from './subscriptions.service.js';
+import { SubscriptionStatus } from '@prisma/client';
 import * as crypto from 'crypto';
 
 @Injectable()
@@ -65,19 +66,37 @@ export class WebhooksService {
         throw new ConflictException('Webhook currently processing');
       }
       
-      // If FAILED, we will retry processing
-    } else {
-      // Create new event
-      await this.prisma.webhookEvent.create({
-        data: {
+      // If FAILED, atomically claim FAILED -> PENDING to prevent concurrent retries
+      const claimed = await this.prisma.webhookEvent.updateMany({
+        where: {
           provider: this.paymentProvider.name,
           eventId: providerEventId,
-          eventType,
-          payloadHash,
-          payload: payloadJson,
-          status: 'PENDING',
+          status: 'FAILED',
         },
+        data: { status: 'PENDING' },
       });
+      if (claimed.count === 0) {
+        throw new ConflictException('Webhook currently processing');
+      }
+    } else {
+      // Atomically create new event
+      try {
+        await this.prisma.webhookEvent.create({
+          data: {
+            provider: this.paymentProvider.name,
+            eventId: providerEventId,
+            eventType,
+            payloadHash,
+            payload: payloadJson,
+            status: 'PENDING',
+          },
+        });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          throw new ConflictException('Webhook currently processing');
+        }
+        throw err;
+      }
     }
 
     // 3. Process Event
@@ -119,10 +138,21 @@ export class WebhooksService {
   private async handleProviderEvent(eventType: string, payload: any) {
     switch (eventType) {
       case 'payment.captured': {
-        const providerOrderId = payload.payload?.payment?.entity?.order_id;
-        const providerPaymentId = payload.payload?.payment?.entity?.id;
+        const paymentEntity = payload.payload?.payment?.entity;
+        const providerOrderId = paymentEntity?.order_id;
+        const providerPaymentId = paymentEntity?.id;
         if (providerOrderId && providerPaymentId) {
-          await this.paymentsService.finalizeCapturedPayment(providerOrderId, providerPaymentId);
+          const amountPaise =
+            typeof paymentEntity.amount === 'number' ? paymentEntity.amount : undefined;
+          const currency =
+            typeof paymentEntity.currency === 'string' ? paymentEntity.currency : undefined;
+          await this.paymentsService.finalizeCapturedPayment(
+            providerOrderId,
+            providerPaymentId,
+            undefined,
+            amountPaise,
+            currency,
+          );
         }
         break;
       }
@@ -154,13 +184,33 @@ export class WebhooksService {
       case 'subscription.activated': {
         const subscriptionEntity = payload.payload?.subscription?.entity;
         if (!subscriptionEntity) throw new BadRequestException('Malformed subscription.activated payload');
-
-        // This activates the subscription when the trial converts to active
-        // Or if it was a direct non-trial subscription
-        // Wait, for TRIALING to ACTIVE conversion, the charge succeeds and triggers payment.captured, 
-        // which triggers finalizeCapturedPayment and calls activateSubscription.
-        // So we can optionally just log it, or rely on payment.captured.
         this.logger.log(`Subscription ${subscriptionEntity.id} activated`);
+        break;
+      }
+
+      case 'subscription.halted': {
+        const subscriptionEntity = payload.payload?.subscription?.entity;
+        if (!subscriptionEntity?.id) throw new BadRequestException('Malformed subscription.halted payload');
+        await this.prisma.subscription.updateMany({
+          where: {
+            providerSubscriptionId: subscriptionEntity.id,
+            status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIALING] },
+          },
+          data: { status: SubscriptionStatus.PAST_DUE },
+        });
+        break;
+      }
+
+      case 'subscription.cancelled': {
+        const subscriptionEntity = payload.payload?.subscription?.entity;
+        if (!subscriptionEntity?.id) throw new BadRequestException('Malformed subscription.cancelled payload');
+        await this.prisma.subscription.updateMany({
+          where: {
+            providerSubscriptionId: subscriptionEntity.id,
+            status: { notIn: [SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED] },
+          },
+          data: { status: SubscriptionStatus.CANCELLED, cancelledAt: new Date() },
+        });
         break;
       }
 

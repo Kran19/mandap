@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/errors';
 import { DashboardStats } from '@/types';
 import Link from 'next/link';
 import {
@@ -24,8 +25,8 @@ export default async function DashboardPage() {
 
   try {
     stats = await fetchApi<DashboardStats>('/api/v1/admin/dashboard-stats');
-  } catch (error: any) {
-    errorMsg = error.message || 'Failed to load dashboard metrics.';
+  } catch (error: unknown) {
+    errorMsg = getErrorMessage(error, 'Failed to load dashboard metrics.');
   }
 
   const cards = [

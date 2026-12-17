@@ -127,6 +127,8 @@ model User {
   trialSetups     TrialSetup[]
   trialClaims     TrialClaim[]
   verificationLogs VerificationLog[]
+
+  @@index([status, createdAt])
 }
 
 model Organization {
@@ -161,6 +163,7 @@ model OrganizationMember {
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, userId])
+  @@index([userId])
 }
 
 model Plan {
@@ -242,6 +245,9 @@ model Project {
 
   organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   versions     ProjectVersion[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
 }
 
 model ProjectVersion {
@@ -283,6 +289,10 @@ model Subscription {
   plan         Plan                @relation(fields: [planId], references: [id], onDelete: Restrict)
   events       SubscriptionEvent[]
   trialClaim   TrialClaim?
+
+  @@index([organizationId, updatedAt])
+  @@index([organizationId, status])
+  @@index([planId])
 }
 
 model SubscriptionEvent {
@@ -296,6 +306,8 @@ model SubscriptionEvent {
   createdAt DateTime @default(now())
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, createdAt])
 }
 
 model Order {
@@ -319,6 +331,10 @@ model Order {
   items        OrderItem[]
   payments     Payment[]
   user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([organizationId])
+  @@index([userId])
+  @@index([status, createdAt])
 }
 
 model OrderItem {
@@ -331,6 +347,8 @@ model OrderItem {
   metadata    Json?
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
 }
 
 model Payment {
@@ -354,6 +372,11 @@ model Payment {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   order        Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
   refunds      Refund[]
+
+  @@index([organizationId])
+  @@index([orderId])
+  @@index([providerOrderId])
+  @@index([status])
 }
 
 model Refund {
@@ -369,6 +392,8 @@ model Refund {
   updatedAt DateTime @updatedAt
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
 }
 
 model WebhookEvent {
@@ -386,6 +411,7 @@ model WebhookEvent {
   lastError     String?
 
   @@unique([provider, eventId])
+  @@index([status])
 }
 
 model UsageMetric {
@@ -400,6 +426,8 @@ model UsageMetric {
   updatedAt DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, metric])
 }
 
 model AdminMembership {
@@ -413,6 +441,8 @@ model AdminMembership {
 
   user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   role AdminRoleModel @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@index([roleId])
 }
 
 model AdminRoleModel {
@@ -493,7 +523,7 @@ model RefreshSession {
 
   @@index([userId])
   @@index([familyId])
-  @@index([tokenHash])
+  @@index([expiresAt])
 }
 
 model IdempotencyRecord {

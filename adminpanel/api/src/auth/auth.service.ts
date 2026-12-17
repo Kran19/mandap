@@ -1,4 +1,4 @@
-import { Injectable, Inject, Optional, UnauthorizedException, BadRequestException, ConflictException, HttpException, HttpStatus } from '@nestjs/common';
+import { Injectable, Inject, Optional, UnauthorizedException, BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 import { PrismaService } from '../prisma.service.js';
 import { JwtService } from '@nestjs/jwt';
 import { RegisterDto } from './dto/register.dto.js';
@@ -6,8 +6,9 @@ import { LoginDto } from './dto/login.dto.js';
 import { RefreshDto } from './dto/refresh.dto.js';
 import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
-import { UserStatus, VerificationPurpose } from '@prisma/client';
+import { UserStatus, VerificationChannel, VerificationPurpose, VerificationStatus } from '@prisma/client';
 import { normalizePhone } from '../utils/phone.util.js';
+import { encryptAadhaar } from '../utils/aadhaar-crypto.util.js';
 import { OtpService } from './otp.service.js';
 import { REDIS_CLIENT } from '../redis/redis.module.js';
 import type { Redis } from 'ioredis';
@@ -134,7 +135,7 @@ export class AuthService {
           lastName,
           phone,
           gender: dto.gender,
-          aadhaarNumber: dto.aadhaarNumber,
+          aadhaarNumber: encryptAadhaar(dto.aadhaarNumber),
           aadhaarFrontUrl: dto.aadhaarFrontUrl,
           aadhaarBackUrl: dto.aadhaarBackUrl,
         },
@@ -245,13 +246,18 @@ export class AuthService {
   }
 
   async verifyLoginOtp(challengeId: string, otp: string) {
-    const userId = await this.otpService.verifyOtp(challengeId, otp);
-    
+    const userId = await this.otpService.verifyOtp(challengeId, otp, VerificationPurpose.LOGIN);
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.status !== UserStatus.ACTIVE) {
+      throw new UnauthorizedException('User account is inactive.');
+    }
+
     await this.prisma.user.update({
       where: { id: userId },
-      data: { 
+      data: {
         lastLoginAt: new Date(),
-        mobileVerifiedAt: new Date(), 
+        mobileVerifiedAt: new Date(),
       },
     });
 
@@ -271,38 +277,46 @@ export class AuthService {
     const userId = payload.sub;
     const tokenHash = this.hashString(dto.refreshToken);
 
-    const session = await this.prisma.refreshSession.findUnique({
-      where: { tokenHash },
-    });
+    const session = await this.prisma.$transaction(async (tx) => {
+      const found = await tx.refreshSession.findUnique({
+        where: { tokenHash },
+      });
 
-    if (!session) {
-      throw new UnauthorizedException('Invalid refresh token.');
-    }
+      if (!found) {
+        throw new UnauthorizedException('Invalid refresh token.');
+      }
 
-    // Reuse detection
-    if (session.revokedAt) {
-      // Token was already revoked, someone is trying to reuse it!
-      // Invalidate the entire family chain to protect the user
-      await this.prisma.refreshSession.updateMany({
-        where: { familyId: session.familyId, revokedAt: null },
+      if (found.revokedAt) {
+        await tx.refreshSession.updateMany({
+          where: { familyId: found.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        throw new UnauthorizedException('Token reuse detected. All sessions revoked.');
+      }
+
+      if (found.expiresAt < new Date()) {
+        throw new UnauthorizedException('Refresh token expired.');
+      }
+
+      const claimed = await tx.refreshSession.updateMany({
+        where: { id: found.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
-      throw new UnauthorizedException('Token reuse detected. All sessions revoked.');
-    }
 
-    if (session.expiresAt < new Date()) {
-      throw new UnauthorizedException('Refresh token expired.');
-    }
+      if (claimed.count === 0) {
+        await tx.refreshSession.updateMany({
+          where: { familyId: found.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        throw new UnauthorizedException('Token reuse detected. All sessions revoked.');
+      }
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user || user.status !== UserStatus.ACTIVE) {
-      throw new UnauthorizedException('User account is inactive.');
-    }
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!user || user.status !== UserStatus.ACTIVE) {
+        throw new UnauthorizedException('User account is inactive.');
+      }
 
-    // Revoke current session
-    await this.prisma.refreshSession.update({
-      where: { id: session.id },
-      data: { revokedAt: new Date() },
+      return found;
     });
 
     // Generate new tokens and link to same family
@@ -388,15 +402,19 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new BadRequestException('User not found.');
 
-    // Update phone if different (ensure uniqueness and clear previous mobile verification)
+    // Check uniqueness without mutating user.phone until OTP is actually verified
     if (user.phone !== cleanPhone) {
       const existingWithPhone = await this.prisma.user.findUnique({ where: { phone: cleanPhone } });
       if (existingWithPhone && existingWithPhone.id !== userId) {
         throw new ConflictException('This phone number is already associated with another account.');
       }
-      await this.prisma.user.update({
-        where: { id: userId },
-        data: { phone: cleanPhone, mobileVerifiedAt: null },
+      await this.prisma.verificationLog.updateMany({
+        where: {
+          userId,
+          channel: VerificationChannel.SMS,
+          status: VerificationStatus.PENDING,
+        },
+        data: { status: VerificationStatus.EXPIRED },
       });
     }
 
@@ -412,18 +430,40 @@ export class AuthService {
 
   async verifyOtp(userId: string, phone: string, code: string) {
     const cleanPhone = normalizePhone(phone);
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new BadRequestException('User not found.');
+    }
+
+    // Verify against cleanPhone on PENDING VerificationLog before applying any phone change
     await this.otpService.verifyMobileCode(userId, cleanPhone, code);
+
+    if (user.phone !== cleanPhone) {
+      const existingWithPhone = await this.prisma.user.findUnique({ where: { phone: cleanPhone } });
+      if (existingWithPhone && existingWithPhone.id !== userId) {
+        throw new ConflictException('This phone number is already associated with another account.');
+      }
+    }
 
     await this.prisma.user.update({
       where: { id: userId },
-      data: { mobileVerifiedAt: new Date() },
+      data: {
+        phone: cleanPhone,
+        mobileVerifiedAt: new Date(),
+      },
     });
     return { success: true, message: 'Mobile verified successfully.' };
   }
 
   async verifyIdentity(userId: string, identityReference: string) {
-    // In a real app, call a UIDAI-compliant identity verification service.
-    // For now, we mock success and persist the verified timestamp.
+    if (
+      process.env.NODE_ENV === 'production' &&
+      process.env.ALLOW_MOCK_IDENTITY_VERIFY !== 'true'
+    ) {
+      throw new ForbiddenException(
+        'Identity verification provider is not configured for production.',
+      );
+    }
     await this.prisma.user.update({
       where: { id: userId },
       data: { identityVerifiedAt: new Date() },
@@ -501,6 +541,35 @@ export class AuthService {
     return {
       success: true,
       message: 'Password reset successfully. You can now login with your new password.',
+    };
+  }
+
+  async submitAccountDeletionRequest(
+    identifier: string,
+    reason: string | undefined,
+    ipAddress: string | undefined,
+    userAgent: string | undefined,
+  ) {
+    const cleanIdentifier = identifier.trim().toLowerCase();
+    const cleanReason = reason?.trim() || null;
+
+    await this.prisma.auditLog.create({
+      data: {
+        action: 'ACCOUNT_DELETION_REQUESTED',
+        resourceType: 'User',
+        metadata: {
+          identifier: cleanIdentifier,
+          reason: cleanReason,
+          requestedAt: new Date().toISOString(),
+        },
+        ipAddress: ipAddress || null,
+        userAgent: userAgent ? userAgent.slice(0, 255) : null,
+      },
+    });
+
+    return {
+      success: true,
+      message: 'Account deletion request logged. Our team will verify and complete your data removal within 7 business days.',
     };
   }
 }

@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as argon2 from 'argon2';
@@ -15,15 +16,15 @@ import {
   AdminExtendUserTrialDto,
   AdminBulkExtendTrialDto,
 } from '../dto/admin-users.dto.js';
-import { MembershipRole, SubscriptionStatus, UserStatus } from '@prisma/client';
+import { AdminRole, MembershipRole, SubscriptionStatus, UserStatus } from '@prisma/client';
 import { SubscriptionsService } from '../../billing/services/subscriptions.service.js';
 import { AppSettingsService } from '../../billing/services/app-settings.service.js';
 import {
   addIstCalendarDays,
-  DEFAULT_FREE_TRIAL_DAYS,
   resolveSubscriptionSummary,
 } from '../../billing/utils/ist-trial.util.js';
 import { normalizePhone } from '../../utils/phone.util.js';
+import { encryptAadhaar, maskAadhaar } from '../../utils/aadhaar-crypto.util.js';
 
 @Injectable()
 export class AdminUsersService {
@@ -37,6 +38,17 @@ export class AdminUsersService {
   private pickPrimaryMembership(organizations: any[]) {
     if (!organizations || organizations.length === 0) return null;
     return organizations.find((m) => m.role === MembershipRole.OWNER) ?? organizations[0];
+  }
+
+  private async getActorAdminRole(actorId: string): Promise<AdminRole | null> {
+    const actorMembership = await this.prisma.adminMembership.findUnique({
+      where: { userId: actorId },
+      include: { role: { select: { name: true, isActive: true } } },
+    });
+    if (!actorMembership?.isActive || !actorMembership.role?.isActive) {
+      return null;
+    }
+    return actorMembership.role.name;
   }
 
   private mapUserSummary(user: any, defaultFreeTrialDays: number) {
@@ -59,7 +71,7 @@ export class AdminUsersService {
       lastName: user.lastName,
       phone: user.phone,
       gender: user.gender ?? null,
-      aadhaarNumber: user.aadhaarNumber ?? null,
+      aadhaarNumber: maskAadhaar(user.aadhaarNumber),
       aadhaarFrontUrl: user.aadhaarFrontUrl ?? null,
       aadhaarBackUrl: user.aadhaarBackUrl ?? null,
       emailVerifiedAt: user.emailVerifiedAt ?? null,
@@ -128,27 +140,42 @@ export class AdminUsersService {
     };
 
     if (trialFilter && trialFilter !== 'ALL') {
-      const allRaw = await this.prisma.user.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        select: userSelect,
-      });
+      const BATCH_SIZE = 500;
+      const MAX_SCAN = 5000;
+      const filtered: ReturnType<AdminUsersService['mapUserSummary']>[] = [];
+      let cursorId: string | undefined;
+      let scanned = 0;
 
-      const filtered = allRaw
-        .map((u) => this.mapUserSummary(u, defaultFreeTrialDays))
-        .filter((u) => {
-          const st = u.subscription?.subscriptionStatus;
-          if (trialFilter === 'TRIALING') {
-            return st === SubscriptionStatus.TRIALING && u.subscription?.applicationAccess;
-          }
-          if (trialFilter === 'ACTIVE') {
-            return st === SubscriptionStatus.ACTIVE && u.subscription?.applicationAccess;
-          }
-          if (trialFilter === 'EXPIRED') {
-            return !u.subscription?.applicationAccess;
-          }
-          return true;
+      while (scanned < MAX_SCAN) {
+        const batch = await this.prisma.user.findMany({
+          where,
+          ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+          take: BATCH_SIZE,
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          select: userSelect,
         });
+        if (batch.length === 0) break;
+        scanned += batch.length;
+        cursorId = batch[batch.length - 1].id;
+
+        for (const rawUser of batch) {
+          const summary = this.mapUserSummary(rawUser, defaultFreeTrialDays);
+          const st = summary.subscription?.subscriptionStatus;
+          const matches =
+            (trialFilter === 'TRIALING' &&
+              st === SubscriptionStatus.TRIALING &&
+              summary.subscription?.applicationAccess) ||
+            (trialFilter === 'ACTIVE' &&
+              st === SubscriptionStatus.ACTIVE &&
+              summary.subscription?.applicationAccess) ||
+            (trialFilter === 'EXPIRED' && !summary.subscription?.applicationAccess);
+          if (matches) {
+            filtered.push(summary);
+          }
+        }
+
+        if (batch.length < BATCH_SIZE) break;
+      }
 
       const startIdx = skip ?? (page - 1) * limit;
       return {
@@ -340,7 +367,7 @@ export class AdminUsersService {
           firstName: dto.firstName?.trim() || null,
           lastName: dto.lastName?.trim() || null,
           gender: dto.gender?.trim() || null,
-          aadhaarNumber: dto.aadhaarNumber?.trim() || null,
+          aadhaarNumber: encryptAadhaar(dto.aadhaarNumber),
           status: UserStatus.ACTIVE,
           mobileVerifiedAt: markVerified ? now : null,
           emailVerifiedAt: markVerified && normalizedEmail ? now : null,
@@ -521,21 +548,35 @@ export class AdminUsersService {
       throw new BadRequestException('Provide userIds or set applyToAll=true.');
     }
 
+    const MAX_BULK_USERS = 500;
     const where: any = dto.applyToAll ? { status: UserStatus.ACTIVE } : { id: { in: dto.userIds } };
     const users = await this.prisma.user.findMany({
       where,
       select: { id: true },
+      take: MAX_BULK_USERS + 1,
     });
 
+    if (users.length > MAX_BULK_USERS) {
+      throw new BadRequestException(
+        `Bulk trial extension is capped at ${MAX_BULK_USERS} users per request. Please select a smaller batch.`,
+      );
+    }
+
     let updatedCount = 0;
-    for (const u of users) {
-      await this.extendTrial(actorId, u.id, {
-        mode: 'add',
-        days: dto.days,
-        status: dto.status ?? SubscriptionStatus.TRIALING,
-        reason: dto.reason ?? 'Bulk admin trial update',
-      });
-      updatedCount++;
+    const CHUNK_SIZE = 10;
+    for (let i = 0; i < users.length; i += CHUNK_SIZE) {
+      const chunk = users.slice(i, i + CHUNK_SIZE);
+      await Promise.all(
+        chunk.map((u) =>
+          this.extendTrial(actorId, u.id, {
+            mode: 'add',
+            days: dto.days,
+            status: dto.status ?? SubscriptionStatus.TRIALING,
+            reason: dto.reason ?? 'Bulk admin trial update',
+          }),
+        ),
+      );
+      updatedCount += chunk.length;
     }
 
     return {
@@ -584,9 +625,23 @@ export class AdminUsersService {
   }
 
   async updateUser(actorId: string, id: string, dto: AdminUpdateUserDto) {
-    const existing = await this.prisma.user.findUnique({ where: { id } });
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      include: {
+        adminMembership: {
+          include: { role: { select: { name: true, isActive: true } } },
+        },
+      },
+    });
     if (!existing) {
       throw new NotFoundException('User not found');
+    }
+
+    if (existing.adminMembership?.isActive && actorId !== id) {
+      const actorRole = await this.getActorAdminRole(actorId);
+      if (actorRole !== AdminRole.SUPER_ADMIN) {
+        throw new ForbiddenException('Only SUPER_ADMIN can modify administrator accounts.');
+      }
     }
 
     const data: Record<string, any> = {};
@@ -608,7 +663,10 @@ export class AdminUsersService {
     }
 
     if (dto.aadhaarNumber !== undefined) {
-      data.aadhaarNumber = dto.aadhaarNumber.trim() || null;
+      const trimmedAadhaar = dto.aadhaarNumber.trim();
+      if (!/^X{4}/i.test(trimmedAadhaar)) {
+        data.aadhaarNumber = encryptAadhaar(trimmedAadhaar);
+      }
     }
 
     if (dto.email !== undefined) {
@@ -668,8 +726,8 @@ export class AdminUsersService {
         data,
       });
 
-      // If deactivated, revoke all active refresh sessions
-      if (dto.status && dto.status !== UserStatus.ACTIVE) {
+      // If deactivated or password changed, revoke all active refresh sessions
+      if ((dto.status && dto.status !== UserStatus.ACTIVE) || data.passwordHash) {
         await tx.refreshSession.updateMany({
           where: { userId: id, revokedAt: null },
           data: { revokedAt: new Date() },
@@ -683,11 +741,14 @@ export class AdminUsersService {
         email: existing.email,
         phone: existing.phone,
         gender: existing.gender,
-        aadhaarNumber: existing.aadhaarNumber,
+        aadhaarNumber: maskAadhaar(existing.aadhaarNumber),
       };
       const afterSafe = { ...data };
       if (afterSafe.passwordHash) {
         afterSafe.passwordHash = '[REDACTED]';
+      }
+      if (afterSafe.aadhaarNumber !== undefined) {
+        afterSafe.aadhaarNumber = maskAadhaar(afterSafe.aadhaarNumber);
       }
 
       await this.auditService.log(
@@ -712,10 +773,34 @@ export class AdminUsersService {
 
     const user = await this.prisma.user.findUnique({
       where: { id },
+      include: {
+        adminMembership: {
+          include: { role: { select: { name: true, isActive: true } } },
+        },
+      },
     });
 
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+
+    if (user.adminMembership?.isActive) {
+      const actorRole = await this.getActorAdminRole(actorId);
+      if (actorRole !== AdminRole.SUPER_ADMIN) {
+        throw new ForbiddenException('Only SUPER_ADMIN can delete administrator accounts.');
+      }
+      if (user.adminMembership.role?.name === AdminRole.SUPER_ADMIN) {
+        const otherSuperAdmins = await this.prisma.adminMembership.count({
+          where: {
+            userId: { not: id },
+            isActive: true,
+            role: { name: AdminRole.SUPER_ADMIN, isActive: true },
+          },
+        });
+        if (otherSuperAdmins === 0) {
+          throw new BadRequestException('Cannot delete the last active SUPER_ADMIN.');
+        }
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {

@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/errors';
 import { AppSettings, CurrentAdminUser } from '@/types';
 import SettingsForm from './SettingsForm';
 
@@ -19,8 +20,8 @@ export default async function SettingsPage() {
     ]);
     user = meRes;
     appSettings = settingsRes;
-  } catch (error: any) {
-    errorMsg = error.message || 'Failed to load settings.';
+  } catch (error: unknown) {
+    errorMsg = getErrorMessage(error, 'Failed to load settings.');
   }
 
   return (

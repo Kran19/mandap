@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../infrastructure/billing_repository.dart';
 import '../infrastructure/razorpay_bridge.dart';
 import '../domain/models/billing_pricing_config.dart';
@@ -19,7 +18,6 @@ class TrialAuthorizationScreen extends StatefulWidget {
 }
 
 class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> with WidgetsBindingObserver {
-  bool _isLoading = true;
   bool _isProcessing = false;
   String? _errorMessage;
 
@@ -111,15 +109,9 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             _yearlyBadgeText = parsed.yearlyBadgeText;
             _trialDays = parsed.defaultFreeTrialDays;
           }
-          _isLoading = false;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
     }
   }
 
@@ -135,44 +127,36 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
     final billingRepo = context.read<BillingRepository>();
     final user = coordinator.current.user;
 
-    final selectedPlanId = (_selectedPlanType == 'yearly' ? _yearlyPlanId : _monthlyPlanId) ??
-        (_plans.isNotEmpty ? _plans.first['id']?.toString() : 'plan_standard');
-
     final orgId = user?.organizationId ?? 'org_default';
-    final identityRef = (user != null && user.email.isNotEmpty)
-        ? user.email
-        : (user?.phone?.isNotEmpty == true ? user!.phone! : (user?.id ?? 'mandap_member'));
 
     final isYearly = _selectedPlanType == 'yearly';
     final selectedAmountRupees = isYearly ? _yearlyPrice : _monthlyPrice;
     final planTitle = isYearly ? 'Yearly Plan (₹${_formatInr(_yearlyPrice)}/yr)' : 'Monthly Plan (₹${_formatInr(_monthlyPrice)}/mo)';
 
     try {
-      // 1. Create a real backend order for the selected plan interval when authenticated
-      String? providerOrderId;
-      int checkoutAmountPaise = selectedAmountRupees * 100;
-      String checkoutCurrency = 'INR';
-      String razorpayKey = RazorpayConfig.keyId;
+      if (orgId == 'org_default') {
+        throw Exception('No active organization found for checkout.');
+      }
 
-      if (orgId != 'org_default') {
-        try {
-          final orderResp = await billingRepo.createCheckoutOrder(
-            organizationId: orgId,
-            planSlug: _planSlug,
-            interval: _selectedPlanType,
-          );
-          final checkout = orderResp?['checkout'] as Map<String, dynamic>?;
-          if (checkout != null) {
-            providerOrderId = checkout['providerOrderId']?.toString();
-            checkoutAmountPaise = (checkout['amount'] as num?)?.toInt() ?? checkoutAmountPaise;
-            checkoutCurrency = checkout['currency']?.toString() ?? 'INR';
-            if (checkout['keyId'] != null && checkout['keyId'].toString().isNotEmpty) {
-              razorpayKey = checkout['keyId'].toString();
-            }
-          }
-        } catch (e) {
-          debugPrint('Create checkout order fallback: $e');
-        }
+      // 1. Create a real backend order for the selected plan interval when authenticated
+      final orderResp = await billingRepo.createCheckoutOrder(
+        organizationId: orgId,
+        planSlug: _planSlug,
+        interval: _selectedPlanType,
+      );
+      final checkout = orderResp?['checkout'] as Map<String, dynamic>?;
+      final providerOrderId = checkout?['providerOrderId']?.toString();
+      if (checkout == null || providerOrderId == null || providerOrderId.isEmpty) {
+        throw Exception('Could not create payment order. Please try again.');
+      }
+
+      final checkoutAmountPaise =
+          (checkout['amount'] as num?)?.toInt() ?? (selectedAmountRupees * 100);
+      final checkoutCurrency = checkout['currency']?.toString() ?? 'INR';
+      final keyFromOrder = checkout['keyId']?.toString() ?? '';
+      final razorpayKey = keyFromOrder.isNotEmpty ? keyFromOrder : RazorpayConfig.keyId;
+      if (razorpayKey.isEmpty) {
+        throw Exception('Payment gateway key is not configured.');
       }
 
       if (!mounted) return;
@@ -215,10 +199,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
       final rzpPaymentId = checkoutResult['razorpay_payment_id']?.toString();
       final rzpSignature = checkoutResult['razorpay_signature']?.toString();
 
-      if (orgId != 'org_default' &&
-          rzpOrderId != null &&
-          rzpPaymentId != null &&
-          rzpSignature != null) {
+      if (rzpPaymentId != null && rzpSignature != null) {
         try {
           final verifyRes = await billingRepo.verifyCheckoutPayment(
             organizationId: orgId,
@@ -230,42 +211,27 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
             verifiedPaid = true;
           }
         } catch (e) {
-          debugPrint('Checkout verification note: $e');
+          debugPrint('Checkout verification failed: $e');
         }
       }
 
-      if (!verifiedPaid && selectedPlanId != null && orgId != 'org_default') {
-        try {
-          await billingRepo.setupTrial(
-            organizationId: orgId,
-            planId: selectedPlanId,
-            identityReference: identityRef,
-            idempotencyKey: 'trial_${user?.id ?? 'guest'}_${DateTime.now().millisecondsSinceEpoch}',
-          ).timeout(const Duration(seconds: 2), onTimeout: () => null);
-        } catch (e) {
-          debugPrint('Trial setup API sync: $e');
+      if (!verifiedPaid) {
+        if (mounted) {
+          setState(() {
+            _isProcessing = false;
+            _errorMessage = 'Payment verification failed. Please complete payment or contact support.';
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Payment verification failed. Subscription was not activated.'),
+              backgroundColor: Colors.red.shade800,
+            ),
+          );
         }
+        return;
       }
 
-      // 4. Persist Subscription locally and refresh coordinator
-      final prefs = await SharedPreferences.getInstance();
-      final uId = user?.id ?? 'current';
-      final now = DateTime.now();
-      final trialEnd = now.add(Duration(days: _trialDays));
-
-      await prefs.setBool('subscribed_$uId', true);
-      await prefs.setBool('autopay_subscribed_$uId', true);
-      await prefs.setBool('autopay_15day_trial_active_$uId', true);
-      await prefs.setBool('autopay_trial_authorized', true);
-      await prefs.setString('autopay_15day_trial_plan_$uId', _selectedPlanType);
-      await prefs.setString('autopay_15day_trial_start_$uId', now.toIso8601String());
-      await prefs.setString('autopay_15day_trial_end_$uId', trialEnd.toIso8601String());
-
-      if (user?.email != null && user!.email.isNotEmpty) {
-        await prefs.setBool('autopay_15day_trial_active_${user.email}', true);
-      }
-
-      // 4. Refresh coordinator to unlock app
+      // 4. Refresh coordinator from authoritative server entitlement
       try {
         await coordinator.bootstrap();
       } catch (e) {
@@ -295,23 +261,6 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
           _errorMessage = 'Could not process subscription. Please try again.';
         });
       }
-    }
-  }
-
-  Future<void> _resetTrialState() async {
-    final prefs = await SharedPreferences.getInstance();
-    final keys = prefs.getKeys().where((k) => k.startsWith('autopay_') || k.contains('trial')).toList();
-    for (final k in keys) {
-      await prefs.remove(k);
-    }
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Trial reset. You can test again freely.'),
-          backgroundColor: Color(0xFF1E1E24),
-          duration: Duration(seconds: 2),
-        ),
-      );
     }
   }
 
@@ -391,6 +340,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   'assets/images/razorbg.png',
                   fit: BoxFit.cover,
                   alignment: Alignment.topRight,
+                  cacheWidth: 900,
                   errorBuilder: (ctx, err, _) {
                     debugPrint('RAZORBG LOAD ERROR: $err');
                     return Container(color: const Color(0xFF090A0C));
@@ -523,6 +473,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
               Image.asset(
                 'assets/images/logo.png',
                 height: 26,
+                cacheWidth: 96,
                 errorBuilder: (_, __, ___) => const Icon(
                   Icons.roofing_rounded,
                   color: Color(0xFFE5C07B),
@@ -1004,6 +955,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   child: Image.asset(
                     'assets/images/feature_cube.png',
                     fit: BoxFit.contain,
+                    cacheWidth: 80,
                     color: goldColor,
                     colorBlendMode: BlendMode.srcIn,
                   ),
@@ -1022,6 +974,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   child: Image.asset(
                     'assets/images/feature_truss.png',
                     fit: BoxFit.contain,
+                    cacheWidth: 80,
                     color: goldColor,
                     colorBlendMode: BlendMode.srcIn,
                   ),
@@ -1040,6 +993,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   child: Image.asset(
                     'assets/images/feature_clipboard.png',
                     fit: BoxFit.contain,
+                    cacheWidth: 80,
                     color: goldColor,
                     colorBlendMode: BlendMode.srcIn,
                   ),
@@ -1058,6 +1012,7 @@ class _TrialAuthorizationScreenState extends State<TrialAuthorizationScreen> wit
                   child: Image.asset(
                     'assets/images/feature_folder.png',
                     fit: BoxFit.contain,
+                    cacheWidth: 80,
                     color: goldColor,
                     colorBlendMode: BlendMode.srcIn,
                   ),

@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse, AuditLog } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { AuditLogsClientTable } from './client-table';
@@ -26,11 +27,11 @@ export default async function AuditLogsPage({
     if (search) query.set('search', search);
 
     response = await fetchApi<PaginatedResponse<AuditLog>>(`/api/v1/admin/audit-logs?${query.toString()}`);
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = "You do not have permission to view audit logs.";
     } else {
-      errorMsg = error.message || "Failed to load audit logs.";
+      errorMsg = getErrorMessage(error, "Failed to load audit logs.");
     }
   }
 

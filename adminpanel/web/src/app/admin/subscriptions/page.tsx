@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { SubscriptionsClientTable, AdminSubscriptionRow } from './client-table';
@@ -32,11 +33,11 @@ export default async function SubscriptionsPage({
     response = await fetchApi<PaginatedResponse<AdminSubscriptionRow>>(
       `/api/v1/admin/subscriptions?${query.toString()}`,
     );
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = 'You do not have permission to view subscriptions.';
     } else {
-      errorMsg = error.message || 'Failed to load subscriptions.';
+      errorMsg = getErrorMessage(error, 'Failed to load subscriptions.');
     }
   }
 

@@ -61,10 +61,6 @@ class _Mandap3DViewState extends State<Mandap3DView> with SingleTickerProviderSt
       CurvedAnimation(parent: _animController, curve: Curves.easeInOutCubic),
     );
 
-    _animController.addListener(() {
-      if (mounted) setState(() {});
-    });
-
     _animController.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
         widget.onAnimationCompleted?.call();
@@ -917,56 +913,37 @@ class _Mandap3DViewState extends State<Mandap3DView> with SingleTickerProviderSt
               widget.controller3D.zoomCamera(zoomDelta);
             }
           },
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Atmospheric Outdoor Sky Backdrop (Screen-space distant horizon)
-              Container(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color(0xFF6BA3D6), // Open sunny daytime sky
-                      Color(0xFF90C2E7), // Atmospheric soft sky
-                      Color(0xFFC7E2F5), // Horizon haze
-                      Color(0xFFE8F2FA), // Horizon warm glow
-                    ],
-                    stops: [0.0, 0.40, 0.75, 1.0],
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: Listenable.merge([
+                widget.controller,
+                widget.controller3D,
+                _animProgress,
+              ]),
+              builder: (context, child) {
+                return CustomPaint(
+                  size: canvasSize,
+                  painter: Mandap3DPainter(
+                    layout: widget.controller.layout,
+                    result: widget.controller.result,
+                    controller: widget.controller3D,
+                    editorController: widget.controller,
+                    selectedEdgeId: widget.controller.selectedEdgeId,
+                    selectedNodeId: widget.controller.selectedNodeId,
+                    selectedBayId: widget.controller.selectedBayId,
+                    pendingEdgeSourceId: widget.controller.pendingEdgeStartNodeId,
+                    activeHandleNodeId: widget.controller3D.activeHandleNodeId,
+                    dragPreviewLengthFeet:
+                        widget.controller3D.dragPreviewLengthFeet,
+                    animationProgress: _animProgress.value,
+                    plotWidth: widget.controller.plotWidth,
+                    plotDepth: widget.controller.plotDepth,
+                    showMarkings: widget.controller.showMarkings,
+                    displayNumbering: widget.controller.displayNumbering,
                   ),
-                ),
-              ),
-
-              // 3D Canvas
-              AnimatedBuilder(
-                animation: Listenable.merge([
-                  widget.controller,
-                  widget.controller3D,
-                  _animProgress,
-                ]),
-                builder: (context, child) {
-                  return CustomPaint(
-                    size: canvasSize,
-                    painter: Mandap3DPainter(
-                      layout: widget.controller.layout,
-                      result: widget.controller.result,
-                      controller: widget.controller3D,
-                      editorController: widget.controller,
-                      selectedEdgeId: widget.controller.selectedEdgeId,
-                      selectedNodeId: widget.controller.selectedNodeId,
-                      selectedBayId: widget.controller.selectedBayId,
-                      pendingEdgeSourceId: widget.controller.pendingEdgeStartNodeId,
-                      activeHandleNodeId: widget.controller3D.activeHandleNodeId,
-                      dragPreviewLengthFeet:
-                          widget.controller3D.dragPreviewLengthFeet,
-                      animationProgress: _animProgress.value,
-                      plotWidth: widget.controller.plotWidth,
-                      plotDepth: widget.controller.plotDepth,
-                    ),
-                  );
-                },
-              ),
-            ],
+                );
+              },
+            ),
           ),
         );
       },

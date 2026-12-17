@@ -18,6 +18,7 @@ export default function Header({ user, setSidebarOpen }: HeaderProps) {
   const handleLogout = async () => {
     try {
       try {
+        localStorage.removeItem('mandap_admin_last_active');
         localStorage.setItem('mandap_admin_force_logout', String(Date.now()));
       } catch {
         // Ignore storage restrictions
@@ -51,7 +52,7 @@ export default function Header({ user, setSidebarOpen }: HeaderProps) {
             type="button"
             onClick={resetSessionTimer}
             data-testid="admin-session-timer"
-            title="Auto sign-out after 2 hours of inactivity (click or move to reset)"
+            title="Session time remaining (click to extend by 2 hours)"
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ring-inset transition-colors cursor-pointer ${
               remainingSeconds <= 300
                 ? 'bg-amber-50 text-amber-700 ring-amber-200 hover:bg-amber-100'

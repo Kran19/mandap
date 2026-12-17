@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { UsageClientTable, UsageMetricRow } from './client-table';
@@ -25,8 +26,11 @@ export default async function UsagePage({
     const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
     if (metric) query.set('metric', metric);
     response = await fetchApi<PaginatedResponse<UsageMetricRow>>(`/api/v1/admin/usage?${query.toString()}`);
-  } catch (error: any) {
-    errorMsg = error.status === 403 ? 'You do not have permission to view usage metrics.' : error.message || 'Failed to load usage metrics.';
+  } catch (error: unknown) {
+    errorMsg =
+      getErrorStatus(error) === 403
+        ? 'You do not have permission to view usage metrics.'
+        : getErrorMessage(error, 'Failed to load usage metrics.');
   }
 
   return (

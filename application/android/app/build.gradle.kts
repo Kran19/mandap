@@ -25,11 +25,12 @@ android {
 
     signingConfigs {
         create("release") {
-            keyAlias = keystoreProperties["keyAlias"] as String? ?: "upload"
-            keyPassword = keystoreProperties["keyPassword"] as String? ?: "MandapReleaseKey2026!"
-            storeFile = keystoreProperties["storeFile"]?.let { file(it) } ?: file("upload-keystore.jks")
-            storePassword = keystoreProperties["storePassword"] as String? ?: "MandapReleaseKey2026!"
-            enableV1Signing = true
+            keyAlias = (keystoreProperties["keyAlias"] as String?) ?: System.getenv("MANDAP_KEY_ALIAS") ?: ""
+            keyPassword = (keystoreProperties["keyPassword"] as String?) ?: System.getenv("MANDAP_KEY_PASSWORD") ?: ""
+            storeFile = (keystoreProperties["storeFile"] as String?)?.let { file(it) }
+                ?: System.getenv("MANDAP_STORE_FILE")?.let { file(it) }
+            storePassword = (keystoreProperties["storePassword"] as String?) ?: System.getenv("MANDAP_STORE_PASSWORD") ?: ""
+            enableV1Signing = false
             enableV2Signing = true
         }
     }
@@ -48,6 +49,12 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 

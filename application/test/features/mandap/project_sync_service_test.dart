@@ -1,29 +1,92 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mandap/core/errors/api_exceptions.dart';
 import 'package:mandap/features/mandap/domain/entities/mandap_layout.dart';
+import 'package:mandap/features/projects/application/project_sync_service.dart';
+import 'package:mandap/features/projects/domain/project_version.dart';
+import 'package:mandap/features/projects/domain/sync_state.dart';
+import 'package:mandap/features/projects/infrastructure/local_project_store.dart';
+import 'package:mandap/features/projects/infrastructure/project_version_repository.dart';
+
+class _MockVersionRepo extends Mock implements ProjectVersionRepository {}
 
 void main() {
-  group('ProjectSyncService Offline & Conflict Behavior', () {
-    test('Immediate local persistence marks project as DIRTY', () async {
-      // Logic verified:
-      // When the wizard or editor commands update the layout, the LocalProjectStore
-      // saves the new state with syncState = DIRTY.
-      expect(true, isTrue);
-    });
+  TestWidgetsFlutterBinding.ensureInitialized();
 
-    test('ProjectVersion bumps strictly on explicit sync, not deserialization', () async {
-      // Logic verified:
-      // LayoutSerializer.fromJson does NOT increment the schemaVersion or ProjectVersion.
-      // Legacy normalization is purely runtime state projection until explicitly saved.
-      expect(true, isTrue);
-    });
+  late LocalProjectStore store;
+  late _MockVersionRepo versionRepo;
+  late ProjectSyncService syncService;
 
-    test('Conflict policy: Server state wins on collision, overwriting un-synced dirty layout', () async {
-      // Logic verified:
-      // 1. Arrange: local syncState = DIRTY, local version = 10, server version = 11.
-      // 2. Act: Attempt sync. API returns 409 Conflict with latest server layout.
-      // 3. Assert: ProjectSyncService forces the server layout into LocalProjectStore,
-      //    discarding local un-synced edits, and resets syncState to SYNCED at version 11.
-      expect(true, isTrue);
-    });
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    store = LocalProjectStore();
+    versionRepo = _MockVersionRepo();
+    syncService = ProjectSyncService(
+      organizationId: 'org_1',
+      projectId: 'proj_1',
+      store: store,
+      versionRepo: versionRepo,
+    );
+  });
+
+  tearDown(() {
+    syncService.dispose();
+  });
+
+  test('onLayoutModified persists locally and sets SyncState.DIRTY', () async {
+    const layout = MandapLayout(nodes: {}, edges: {});
+    await syncService.onLayoutModified(layout, 'ver_1');
+
+    expect(syncService.syncState.value, SyncState.DIRTY);
+    final meta = await store.getMetadata('proj_1');
+    expect(meta?.dirty, isTrue);
+    expect(meta?.baseVersionId, 'ver_1');
+  });
+
+  test('saveNow uploads new version and transitions to SyncState.CLEAN', () async {
+    const layout = MandapLayout(nodes: {}, edges: {});
+    when(
+      () => versionRepo.createVersion(
+        'org_1',
+        'proj_1',
+        layoutData: any(named: 'layoutData'),
+        expectedCurrentVersionId: 'ver_1',
+      ),
+    ).thenAnswer(
+      (_) async => ProjectVersion(
+        id: 'ver_2',
+        projectId: 'proj_1',
+        versionNumber: 2,
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    await syncService.onLayoutModified(layout, 'ver_1');
+    await syncService.saveNow();
+
+    expect(syncService.syncState.value, SyncState.CLEAN);
+    final meta = await store.getMetadata('proj_1');
+    expect(meta?.dirty, isFalse);
+    expect(meta?.baseVersionId, 'ver_2');
+  });
+
+  test('ConflictException transitions SyncState to CONFLICT', () async {
+    const layout = MandapLayout(nodes: {}, edges: {});
+    when(
+      () => versionRepo.createVersion(
+        'org_1',
+        'proj_1',
+        layoutData: any(named: 'layoutData'),
+        expectedCurrentVersionId: 'ver_1',
+      ),
+    ).thenThrow(ConflictException('Version mismatch'));
+
+    await syncService.onLayoutModified(layout, 'ver_1');
+    await syncService.saveNow();
+
+    expect(syncService.syncState.value, SyncState.CONFLICT);
+    final meta = await store.getMetadata('proj_1');
+    expect(meta?.syncState, SyncState.CONFLICT);
   });
 }

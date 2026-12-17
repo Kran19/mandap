@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { FeatureFlag } from '@/types';
+import { getErrorMessage } from '@/lib/errors';
 import { saveFeatureFlag } from './actions';
 
 const featureFlagSchema = z.object({
@@ -25,7 +26,7 @@ export default function FeatureFlagForm({ initialData }: FeatureFlagFormProps) {
   const [error, setError] = useState<string | null>(null);
 
   const form = useForm<FeatureFlagFormValues>({
-    resolver: zodResolver(featureFlagSchema) as any,
+    resolver: zodResolver(featureFlagSchema) as unknown as Resolver<FeatureFlagFormValues>,
     defaultValues: initialData
       ? {
           key: initialData.key,
@@ -54,14 +55,14 @@ export default function FeatureFlagForm({ initialData }: FeatureFlagFormProps) {
 
       router.push('/admin/feature-flags');
       router.refresh();
-    } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err));
     }
   };
 
   return (
     <form
-      onSubmit={form.handleSubmit(onSubmit as any)}
+      onSubmit={form.handleSubmit(onSubmit)}
       className="space-y-6 bg-white p-6 shadow-sm ring-1 ring-gray-900/5 sm:rounded-xl"
     >
       {error && <div className="rounded-md bg-red-50 p-4 text-sm text-red-800">{error}</div>}

@@ -9,6 +9,7 @@ import {
   updateGlobalAppSettings,
 } from './actions';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { getErrorMessage } from '@/lib/errors';
 import {
   User as UserIcon,
   Mail,
@@ -95,8 +96,8 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
         );
         router.refresh();
       }
-    } catch (err: any) {
-      setAppError(err.message || 'Failed to save global settings.');
+    } catch (err: unknown) {
+      setAppError(getErrorMessage(err, 'Failed to save global settings.'));
     } finally {
       setIsAppSaving(false);
     }
@@ -122,8 +123,8 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
         setProfileSuccess('Profile updated successfully.');
         router.refresh();
       }
-    } catch (err: any) {
-      setProfileError(err.message || 'An unexpected error occurred while updating profile.');
+    } catch (err: unknown) {
+      setProfileError(getErrorMessage(err, 'An unexpected error occurred while updating profile.'));
     } finally {
       setIsProfileSaving(false);
     }
@@ -165,8 +166,8 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
         setNewPassword('');
         setConfirmPassword('');
       }
-    } catch (err: any) {
-      setPasswordError(err.message || 'An unexpected error occurred while updating password.');
+    } catch (err: unknown) {
+      setPasswordError(getErrorMessage(err, 'An unexpected error occurred while updating password.'));
     } finally {
       setIsPasswordSaving(false);
     }
@@ -175,20 +176,21 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       {/* 1. Global App & Trial Configuration Card */}
-      <div className="bg-white rounded-xl shadow-sm ring-1 ring-amber-200 overflow-hidden">
-        <div className="border-b border-amber-100 px-5 py-3.5 bg-amber-50/70 flex items-center gap-3">
-          <div className="p-1.5 bg-amber-100 text-amber-700 rounded-lg">
-            <Sparkles className="w-4 h-4" />
+      {initialAppSettings ? (
+        <div className="bg-white rounded-xl shadow-sm ring-1 ring-amber-200 overflow-hidden">
+          <div className="border-b border-amber-100 px-5 py-3.5 bg-amber-50/70 flex items-center gap-3">
+            <div className="p-1.5 bg-amber-100 text-amber-700 rounded-lg">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900">Global Free Trial & App Settings</h2>
+              <p className="text-xs text-gray-600">
+                Default trial days, trial pop-up, and support email synced to the app.
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-semibold text-gray-900">Global Free Trial & App Settings</h2>
-            <p className="text-xs text-gray-600">
-              Default trial days, trial pop-up, and support email synced to the app.
-            </p>
-          </div>
-        </div>
 
-        <form onSubmit={handleGlobalSettingsSubmit} className="p-5 space-y-4">
+          <form onSubmit={handleGlobalSettingsSubmit} className="p-5 space-y-4">
           {appSuccess && (
             <div className="flex items-center gap-2 rounded-lg bg-green-50 p-2.5 text-xs text-green-700 border border-green-200">
               <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
@@ -282,7 +284,12 @@ export default function SettingsForm({ user, initialAppSettings }: SettingsFormP
             </button>
           </div>
         </form>
-      </div>
+        </div>
+      ) : (
+        <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-200 p-5 text-sm text-gray-600">
+          Global platform settings are unavailable for your current permissions or failed to load.
+        </div>
+      )}
 
       {/* 2. Profile Information Card */}
       <div className="bg-white rounded-xl shadow-sm ring-1 ring-gray-900/5 overflow-hidden">

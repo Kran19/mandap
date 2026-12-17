@@ -1,7 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../../prisma.service.js';
-import { MembershipRole } from '@prisma/client';
+import { MembershipRole, OrganizationStatus } from '@prisma/client';
 
 import { SetMetadata } from '@nestjs/common';
 export const REQUIRE_ORG_ROLE_KEY = 'requireOrgRole';
@@ -38,11 +38,19 @@ export class OrgRoleGuard implements CanActivate {
           userId: user.id,
         },
       },
+      include: {
+        organization: {
+          select: { status: true },
+        },
+      },
     });
 
     if (!membership) {
-      console.log('OrgRoleGuard Debug:', { routeOrgId: organizationId, tokenUserId: user.id });
       throw new ForbiddenException('You are not a member of this organization.');
+    }
+
+    if (membership.organization && membership.organization.status !== OrganizationStatus.ACTIVE) {
+      throw new ForbiddenException('Organization is not active.');
     }
 
     if (requiredRoles && requiredRoles.length > 0) {

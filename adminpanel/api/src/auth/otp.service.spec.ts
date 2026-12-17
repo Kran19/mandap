@@ -184,6 +184,26 @@ describe('OtpService', () => {
       await expect(service.verifyOtp('challenge_123', '123456')).rejects.toThrow(UnauthorizedException);
       expect(argon2.verify).not.toHaveBeenCalled();
     });
+
+    it('should reject EMAIL channel VerificationLog on SMS verifyOtp DB fallback', async () => {
+      mockRedis.get.mockResolvedValue(null);
+      mockPrisma.verificationLog.findUnique.mockResolvedValue({
+        id: 'email_challenge_1',
+        userId: 'u1',
+        identifier: 'user@example.com',
+        channel: VerificationChannel.EMAIL,
+        codeHash: 'hashed_otp',
+        attempts: 0,
+        status: VerificationStatus.PENDING,
+        purpose: VerificationPurpose.LOGIN,
+        expiresAt: new Date(Date.now() + 300000),
+      });
+
+      await expect(
+        service.verifyOtp('email_challenge_1', '123456', VerificationPurpose.LOGIN),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(argon2.verify).not.toHaveBeenCalled();
+    });
   });
 
   describe('verifyEmailCode & verifyMobileCode attempt limits', () => {

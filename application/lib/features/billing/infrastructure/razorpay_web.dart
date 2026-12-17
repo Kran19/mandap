@@ -1,7 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:js' as js;
+import 'dart:js_interop';
 import 'package:flutter/material.dart';
+
+@JS('launchRazorpayCheckout')
+external void _launchRazorpayCheckout(
+  JSString optionsJson,
+  JSFunction callback,
+);
 
 class RazorpayCheckoutServiceImpl {
   static Future<Map<String, dynamic>?> openCheckout({
@@ -32,28 +38,27 @@ class RazorpayCheckoutServiceImpl {
     final optionsJson = jsonEncode(options);
 
     try {
-      js.context.callMethod('launchRazorpayCheckout', [
-        optionsJson,
-        js.allowInterop((resultStr) {
-          try {
-            final res = jsonDecode(resultStr as String) as Map<String, dynamic>;
-            final status = res['status'] as String?;
-            if (status == 'success') {
-              completer.complete(
-                res['data'] as Map<String, dynamic>? ?? {'authorized': true},
-              );
-            } else if (status == 'dismissed') {
-              completer.complete(null);
-            } else {
-              completer.complete(null);
-            }
-          } catch (e) {
+      final callback = ((JSString resultStr) {
+        if (completer.isCompleted) return;
+        try {
+          final res = jsonDecode(resultStr.toDart) as Map<String, dynamic>;
+          final status = res['status'] as String?;
+          if (status == 'success') {
+            completer.complete(
+              res['data'] as Map<String, dynamic>? ?? {'authorized': true},
+            );
+          } else {
             completer.complete(null);
           }
-        }),
-      ]);
+        } catch (e) {
+          completer.complete(null);
+        }
+      }).toJS;
+      _launchRazorpayCheckout(optionsJson.toJS, callback);
     } catch (e) {
-      completer.complete(null);
+      if (!completer.isCompleted) {
+        completer.complete(null);
+      }
     }
 
     return completer.future;

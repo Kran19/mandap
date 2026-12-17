@@ -233,6 +233,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             child: Image.asset(
               'assets/images/bg1.png',
               fit: BoxFit.cover,
+              cacheWidth: 900,
               errorBuilder: (_, __, ___) => Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
@@ -367,6 +368,7 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
               child: Image.asset(
                 'assets/images/logo.png',
                 fit: BoxFit.cover,
+                cacheWidth: 160,
                 errorBuilder: (_, __, ___) => Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(

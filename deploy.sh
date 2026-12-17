@@ -76,13 +76,13 @@ echo_info "Building Docker images..."
 cd "$WORKDIR"
 $DOCKER_COMPOSE -f "$COMPOSE_FILE" build --pull
 
-# 5. Run Prisma migrations / sync database schema
+# 5. Run Prisma migrations
 echo_info "Running database migrations..."
 if $DOCKER_COMPOSE -f "$COMPOSE_FILE" run --rm api npx prisma migrate deploy; then
     echo_success "Prisma migrations applied successfully."
 else
-    echo_warn "migrate deploy encountered an issue, running prisma db push as fallback..."
-    $DOCKER_COMPOSE -f "$COMPOSE_FILE" run --rm api npx prisma db push
+    echo_error "Prisma migrate deploy failed. Aborting deployment to protect database integrity."
+    exit 1
 fi
 
 # 6. Start / restart services in background

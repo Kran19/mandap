@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mandap/features/auth/presentation/login_screen.dart';
 import 'package:mandap/features/auth/infrastructure/auth_repository.dart';
 import 'package:mandap/features/auth/application/bootstrap_coordinator.dart';
+import 'package:mandap/features/auth/domain/models/auth_state.dart';
 import 'package:mandap/core/localization/locale_notifier.dart';
 import 'package:mandap/l10n/app_localizations.dart';
 
@@ -20,6 +21,13 @@ void main() {
   setUp(() {
     mockAuthRepository = MockAuthRepository();
     mockCoordinator = MockBootstrapCoordinator();
+    when(() => mockCoordinator.current).thenReturn(
+      const BootstrapResult(
+        authState: AppAuthState.authenticated,
+        onboardingState: OnboardingState.emailVerificationRequired,
+        destination: AppDestination.verifyEmail,
+      ),
+    );
   });
 
   Widget createTestWidget() {

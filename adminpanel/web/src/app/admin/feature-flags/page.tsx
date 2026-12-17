@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse, FeatureFlag } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { FeatureFlagsClientTable } from './client-table';
@@ -27,11 +28,11 @@ export default async function FeatureFlagsPage({
     if (search) query.set('search', search);
 
     response = await fetchApi<PaginatedResponse<FeatureFlag>>(`/api/v1/admin/feature-flags?${query.toString()}`);
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = "You do not have permission to view feature flags.";
     } else {
-      errorMsg = error.message || "Failed to load feature flags.";
+      errorMsg = getErrorMessage(error, "Failed to load feature flags.");
     }
   }
 

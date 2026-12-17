@@ -9,7 +9,7 @@ import { AppSettingsService } from '../../billing/services/app-settings.service.
 import { AdminAuditService } from '../services/admin-audit.service.js';
 import { PrismaService } from '../../prisma.service.js';
 import { resolveSubscriptionSummary } from '../../billing/utils/ist-trial.util.js';
-import { MembershipRole, OrderStatus, SubscriptionStatus, VerificationStatus } from '@prisma/client';
+import { MembershipRole, OrderStatus, SubscriptionStatus, VerificationStatus, AdminRole } from '@prisma/client';
 
 export class UpdateAppSettingsDto {
   @IsOptional()
@@ -75,10 +75,24 @@ export class AdminSettingsController {
 
   @Get('dashboard-stats')
   @RequireAdminPermission(AdminPermissions.USERS_READ)
-  async getDashboardStats() {
+  async getDashboardStats(@CurrentUser() currentUser: { id: string }) {
+    const adminMembership = currentUser?.id
+      ? await this.prisma.adminMembership.findUnique({
+          where: { userId: currentUser.id },
+          include: { role: { include: { permissions: true } } },
+        })
+      : null;
+    const isSuperAdmin = adminMembership?.role?.name === AdminRole.SUPER_ADMIN;
+    const perms = new Set(adminMembership?.role?.permissions?.map((p) => p.action) ?? []);
+    const canViewFinance =
+      isSuperAdmin ||
+      perms.has(AdminPermissions.ORDERS_READ) ||
+      perms.has(AdminPermissions.PAYMENTS_READ);
+
     const settings = await this.appSettingsService.getSettings();
     const [
-      users,
+      usersTotal,
+      recentUsers,
       orgsTotal,
       projectsTotal,
       paidOrdersAgg,
@@ -86,7 +100,10 @@ export class AdminSettingsController {
       smsCount,
       verifiedCount,
     ] = await Promise.all([
+      this.prisma.user.count(),
       this.prisma.user.findMany({
+        take: 5,
+        orderBy: { createdAt: 'desc' },
         select: {
           id: true,
           firstName: true,
@@ -95,7 +112,41 @@ export class AdminSettingsController {
           email: true,
           status: true,
           createdAt: true,
+        },
+      }),
+      this.prisma.organization.count(),
+      this.prisma.project.count(),
+      canViewFinance
+        ? this.prisma.order.aggregate({
+            where: { status: OrderStatus.PAID },
+            _sum: { totalAmount: true },
+            _count: true,
+          })
+        : Promise.resolve({ _sum: { totalAmount: null }, _count: 0 }),
+      canViewFinance
+        ? this.prisma.order.count({ where: { status: OrderStatus.PENDING } })
+        : Promise.resolve(0),
+      this.prisma.verificationLog.count({ where: { channel: 'SMS' } }),
+      this.prisma.verificationLog.count({ where: { status: VerificationStatus.VERIFIED } }),
+    ]);
+
+    let activeTrials = 0;
+    let activePaidSubscriptions = 0;
+    let expiredUsers = 0;
+    let expiringSoon = 0;
+
+    const BATCH_SIZE = 500;
+    let cursorId: string | undefined;
+    while (true) {
+      const batch = await this.prisma.user.findMany({
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+        take: BATCH_SIZE,
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          createdAt: true,
           organizations: {
+            take: 5,
             orderBy: { createdAt: 'asc' },
             include: {
               organization: {
@@ -110,52 +161,40 @@ export class AdminSettingsController {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
-      }),
-      this.prisma.organization.count(),
-      this.prisma.project.count(),
-      this.prisma.order.aggregate({
-        where: { status: OrderStatus.PAID },
-        _sum: { totalAmount: true },
-        _count: true,
-      }),
-      this.prisma.order.count({ where: { status: OrderStatus.PENDING } }),
-      this.prisma.verificationLog.count({ where: { channel: 'SMS' } }),
-      this.prisma.verificationLog.count({ where: { status: VerificationStatus.VERIFIED } }),
-    ]);
-
-    let activeTrials = 0;
-    let activePaidSubscriptions = 0;
-    let expiredUsers = 0;
-    let expiringSoon = 0;
-
-    for (const user of users) {
-      const primaryMembership =
-        user.organizations.find((m) => m.role === MembershipRole.OWNER) ?? user.organizations[0];
-      const org = primaryMembership?.organization ?? null;
-      const latestSub = org?.subscriptions?.[0] ?? null;
-
-      const summary = resolveSubscriptionSummary({
-        userCreatedAt: user.createdAt,
-        organizationId: org?.id ?? null,
-        organizationName: org?.name ?? null,
-        defaultFreeTrialDays: settings.defaultFreeTrialDays,
-        subscription: latestSub,
       });
+      if (batch.length === 0) break;
+      cursorId = batch[batch.length - 1].id;
 
-      if (summary.subscriptionStatus === SubscriptionStatus.TRIALING && summary.applicationAccess) {
-        activeTrials++;
-        if (summary.remainingDays <= 3) expiringSoon++;
-      } else if (summary.subscriptionStatus === SubscriptionStatus.ACTIVE && summary.applicationAccess) {
-        activePaidSubscriptions++;
-      } else {
-        expiredUsers++;
+      for (const user of batch) {
+        const primaryMembership =
+          user.organizations.find((m) => m.role === MembershipRole.OWNER) ?? user.organizations[0];
+        const org = primaryMembership?.organization ?? null;
+        const latestSub = org?.subscriptions?.[0] ?? null;
+
+        const summary = resolveSubscriptionSummary({
+          userCreatedAt: user.createdAt,
+          organizationId: org?.id ?? null,
+          organizationName: org?.name ?? null,
+          defaultFreeTrialDays: settings.defaultFreeTrialDays,
+          subscription: latestSub,
+        });
+
+        if (summary.subscriptionStatus === SubscriptionStatus.TRIALING && summary.applicationAccess) {
+          activeTrials++;
+          if (summary.remainingDays <= 3) expiringSoon++;
+        } else if (summary.subscriptionStatus === SubscriptionStatus.ACTIVE && summary.applicationAccess) {
+          activePaidSubscriptions++;
+        } else {
+          expiredUsers++;
+        }
       }
+
+      if (batch.length < BATCH_SIZE) break;
     }
 
     return {
       defaultFreeTrialDays: settings.defaultFreeTrialDays,
-      usersTotal: users.length,
+      usersTotal,
       orgsTotal,
       projectsTotal,
       activeTrials,
@@ -167,15 +206,7 @@ export class AdminSettingsController {
       pendingOrdersCount,
       smsCount,
       verifiedCount,
-      recentUsers: users.slice(0, 5).map((u) => ({
-        id: u.id,
-        firstName: u.firstName,
-        lastName: u.lastName,
-        phone: u.phone,
-        email: u.email,
-        status: u.status,
-        createdAt: u.createdAt,
-      })),
+      recentUsers,
     };
   }
 }

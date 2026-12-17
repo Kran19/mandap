@@ -1,16 +1,26 @@
 'use server';
 
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { revalidatePath } from 'next/cache';
 
-export async function saveRole(id: string | null, data: any) {
+export interface SaveRolePayload {
+  name: string;
+  description?: string;
+  isActive: boolean;
+  permissions: string[];
+}
+
+export async function saveRole(id: string | null, data: SaveRolePayload) {
   try {
     if (id) {
-      await fetchApi(`/api/v1/admin/roles/${id}`, {
+      const safeId = assertSafeId(id, 'role ID');
+      await fetchApi(`/api/v1/admin/roles/${safeId}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
       });
-      revalidatePath(`/admin/roles/${id}`);
+      revalidatePath(`/admin/roles/${safeId}`);
     } else {
       await fetchApi(`/api/v1/admin/roles`, {
         method: 'POST',
@@ -20,10 +30,10 @@ export async function saveRole(id: string | null, data: any) {
     
     revalidatePath('/admin/roles');
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to modify roles.' };
     }
-    return { error: error.message || 'Failed to save role.' };
+    return { error: getErrorMessage(error, 'Failed to save role.') };
   }
 }

@@ -221,7 +221,14 @@ export class AdminBillingService {
   async findOneOrder(actorId: string, id: string) {
     const order = await this.prisma.order.findUnique({
       where: { id },
-      include: { organization: true, user: true, items: true, payments: true }
+      include: {
+        organization: true,
+        user: {
+          select: { id: true, firstName: true, lastName: true, email: true, phone: true, status: true },
+        },
+        items: true,
+        payments: true,
+      },
     });
     if (!order) throw new NotFoundException('Order not found');
     return order;
@@ -266,7 +273,17 @@ export class AdminBillingService {
   async findOnePayment(actorId: string, id: string) {
     const payment = await this.prisma.payment.findUnique({
       where: { id },
-      include: { organization: true, order: { include: { user: true } }, refunds: true }
+      include: {
+        organization: true,
+        order: {
+          include: {
+            user: {
+              select: { id: true, firstName: true, lastName: true, email: true, phone: true, status: true },
+            },
+          },
+        },
+        refunds: true,
+      },
     });
     if (!payment) throw new NotFoundException('Payment not found');
     return payment;

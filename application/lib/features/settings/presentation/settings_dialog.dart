@@ -413,7 +413,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Mandap Builder v3.0.2',
+                          'Mandap Builder v3.0.4',
                           style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11.5),
                         ),
                         TextButton.icon(

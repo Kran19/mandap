@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsNumber, IsBoolean, IsArray, ValidateNested } from 'class-validator';
+import { IsOptional, IsString, IsNumber, IsBoolean, IsArray, ValidateNested, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { PaginationDto } from '../../common/dto/pagination.dto.js';
 
@@ -43,21 +43,25 @@ export class AdminCreatePlanDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   monthlyPrice?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   yearlyPrice?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   monthlyCompareAtPrice?: number | null;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   yearlyCompareAtPrice?: number | null;
 
   @IsOptional()
@@ -67,6 +71,7 @@ export class AdminCreatePlanDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   trialDays?: number | null;
 
   @IsOptional()
@@ -110,21 +115,25 @@ export class AdminUpdatePlanDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   monthlyPrice?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   yearlyPrice?: number;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   monthlyCompareAtPrice?: number | null;
 
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   yearlyCompareAtPrice?: number | null;
 
   @IsOptional()
@@ -134,6 +143,7 @@ export class AdminUpdatePlanDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
+  @Min(0)
   trialDays?: number | null;
 
   @IsOptional()

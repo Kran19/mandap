@@ -58,13 +58,12 @@ docker compose -f $ComposeFile build --pull
 
 # 4. Run database migrations
 Write-Info "Running database migrations..."
-try {
-    docker compose -f $ComposeFile run --rm api npx prisma migrate deploy
-    Write-Success "Prisma migrations applied successfully."
-} catch {
-    Write-Warn "migrate deploy encountered an issue, running prisma db push as fallback..."
-    docker compose -f $ComposeFile run --rm api npx prisma db push
+docker compose -f $ComposeFile run --rm api npx prisma migrate deploy
+if ($LASTEXITCODE -ne 0) {
+    Write-Err "Prisma migrate deploy failed. Aborting deployment to protect database integrity."
+    exit 1
 }
+Write-Success "Prisma migrations applied successfully."
 
 # 5. Start / restart services in background
 Write-Info "Starting containers..."

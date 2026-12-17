@@ -49,28 +49,37 @@ export class AdminController {
 
     if (dto.email !== undefined) {
       const email = dto.email.trim().toLowerCase();
-      if (email && email !== user.email?.toLowerCase()) {
-        const existing = await this.prisma.user.findUnique({ where: { email } });
-        if (existing && existing.id !== user.id) {
-          throw new ConflictException('This email address is already in use.');
+      const nextEmail = email || null;
+      if (nextEmail !== (user.email?.toLowerCase() ?? null)) {
+        if (nextEmail) {
+          const existing = await this.prisma.user.findUnique({ where: { email: nextEmail } });
+          if (existing && existing.id !== user.id) {
+            throw new ConflictException('This email address is already in use.');
+          }
         }
+        dataToUpdate.email = nextEmail;
+        dataToUpdate.emailVerifiedAt = null;
       }
-      dataToUpdate.email = email || null;
     }
 
     if (dto.phone !== undefined) {
       const phoneInput = dto.phone?.trim();
-      let normalizedPhone: string | null = null;
-      if (phoneInput) {
-        normalizedPhone = normalizePhone(phoneInput);
+      if (!phoneInput) {
+        if (user.phone) {
+          throw new BadRequestException('Phone number cannot be removed once configured.');
+        }
+        dataToUpdate.phone = null;
+      } else {
+        const normalizedPhone = normalizePhone(phoneInput);
         if (normalizedPhone !== user.phone) {
           const existing = await this.prisma.user.findUnique({ where: { phone: normalizedPhone } });
           if (existing && existing.id !== user.id) {
             throw new ConflictException('This phone number is already in use.');
           }
+          dataToUpdate.phone = normalizedPhone;
+          dataToUpdate.mobileVerifiedAt = null;
         }
       }
-      dataToUpdate.phone = normalizedPhone;
     }
 
     if (dto.firstName !== undefined) {
@@ -132,18 +141,28 @@ export class AdminController {
 
     const passwordHash = await argon2.hash(dto.newPassword);
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash },
-    });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
+      });
 
-    await this.auditService.log(
-      user.id,
-      'ADMIN_PASSWORD_CHANGED',
-      'User',
-      user.id,
-      { updated: true },
-    );
+      await tx.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      await this.auditService.log(
+        user.id,
+        'ADMIN_PASSWORD_CHANGED',
+        'User',
+        user.id,
+        { updated: true },
+        null,
+        null,
+        tx,
+      );
+    });
 
     return { success: true, message: 'Password updated successfully.' };
   }

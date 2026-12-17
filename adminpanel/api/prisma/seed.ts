@@ -4,6 +4,10 @@ import * as argon2 from 'argon2';
 const prisma = new PrismaClient();
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PROD_SEED !== 'true') {
+    throw new Error('Refusing to run dev seed script in production without ALLOW_PROD_SEED=true.');
+  }
+
   console.log('🌱 Starting seed...');
 
   // 1. Admin Roles & Permissions

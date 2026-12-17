@@ -1,5 +1,6 @@
-import { IsBoolean, IsOptional, IsString, IsArray } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, IsArray, IsEnum } from 'class-validator';
 import { PaginationDto } from '../../common/dto/pagination.dto.js';
+import { AdminPermissions } from '../constants/admin-permissions.js';
 
 export class AdminRoleQueryDto extends PaginationDto {
   @IsOptional()
@@ -16,8 +17,8 @@ export class AdminCreateRoleDto {
   description?: string;
 
   @IsArray()
-  @IsString({ each: true })
-  permissions: string[];
+  @IsEnum(AdminPermissions, { each: true })
+  permissions: AdminPermissions[];
 }
 
 export class AdminUpdateRoleDto {
@@ -31,6 +32,6 @@ export class AdminUpdateRoleDto {
 
   @IsOptional()
   @IsArray()
-  @IsString({ each: true })
-  permissions?: string[];
+  @IsEnum(AdminPermissions, { each: true })
+  permissions?: AdminPermissions[];
 }

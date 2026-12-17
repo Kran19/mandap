@@ -257,6 +257,8 @@ class Mandap3DPainter extends CustomPainter {
   final double? plotWidth;
   final double? plotDepth;
   final String? selectedBayId;
+  final bool showMarkings;
+  final TrussDisplayNumberingResult? displayNumbering;
 
   Mandap3DPainter({
     required this.layout,
@@ -272,6 +274,8 @@ class Mandap3DPainter extends CustomPainter {
     this.animationProgress = 1.0,
     this.plotWidth,
     this.plotDepth,
+    this.showMarkings = true,
+    this.displayNumbering,
   }) : super(repaint: controller);
 
   @override
@@ -373,7 +377,6 @@ class Mandap3DPainter extends CustomPainter {
     _paintHandles(canvas, project);
 
     // PASS 6: Dimension / UI Overlays
-    final bool showMarkings = editorController?.showMarkings ?? true;
     if (showMarkings) {
       _paintDimensionOverlays(canvas, size, project);
       _paintPlot3DDimensionsAndPerimeter(canvas, size, project);
@@ -1237,7 +1240,8 @@ class Mandap3DPainter extends CustomPainter {
 
   void _paintHandles(Canvas canvas, Offset? Function(v64.Vector3) project) {
     final pendingSourcePaint = Paint()..color = const Color(0xFF22C55E); // Bright Green
-    final nodeNumbers = editorController?.displayNumbering.nodeNumbers ??
+    final nodeNumbers = displayNumbering?.nodeNumbers ??
+        editorController?.displayNumbering.nodeNumbers ??
         const TrussDisplayNumberingService().buildNodeNumbers(layout);
 
     // Draw Center Dot (+) if not created yet
@@ -1304,7 +1308,6 @@ class Mandap3DPainter extends CustomPainter {
             }
 
             // Dimension badge above center handle with dynamic node number
-            final bool showMarkings = editorController?.showMarkings ?? true;
             if (showMarkings) {
               final nodeNum = nodeNumbers[node.id];
               final nodeNumPrefix = nodeNum != null ? '#$nodeNum · ' : '';
@@ -1349,7 +1352,6 @@ class Mandap3DPainter extends CustomPainter {
     Offset? Function(v64.Vector3) project,
   ) {
     if (animationProgress < 0.85) return;
-    final bool showMarkings = editorController?.showMarkings ?? true;
     if (!showMarkings) return;
 
     final drawnBadgeEntries = <({Offset pt, bool isSelected, String label})>[];
@@ -1699,7 +1701,6 @@ class Mandap3DPainter extends CustomPainter {
       }
 
       // 2. Center Dimension Label (00/00 format, e.g. 30/30) for all created/detected bays
-      final bool showMarkings = editorController?.showMarkings ?? true;
       final pCenter = project(v64.Vector3(bay.centerX, 0.05, bay.centerZ));
       if (showMarkings && pCenter != null) {
         final w = bay.widthFt.toInt().toString().padLeft(2, '0');
@@ -1894,14 +1895,13 @@ class Mandap3DPainter extends CustomPainter {
         oldDelegate.selectedEdgeId != selectedEdgeId ||
         oldDelegate.selectedNodeId != selectedNodeId ||
         oldDelegate.selectedBayId != selectedBayId ||
-        oldDelegate.editorController?.selectedBayId != editorController?.selectedBayId ||
-        oldDelegate.editorController?.showMarkings != editorController?.showMarkings ||
+        oldDelegate.showMarkings != showMarkings ||
         oldDelegate.pendingEdgeSourceId != pendingEdgeSourceId ||
         oldDelegate.activeHandleNodeId != activeHandleNodeId ||
         oldDelegate.dragPreviewLengthFeet != dragPreviewLengthFeet ||
         oldDelegate.animationProgress != animationProgress ||
         oldDelegate.plotWidth != plotWidth ||
         oldDelegate.plotDepth != plotDepth ||
-        oldDelegate.editorController?.displayNumbering != editorController?.displayNumbering;
+        oldDelegate.displayNumbering != displayNumbering;
   }
 }

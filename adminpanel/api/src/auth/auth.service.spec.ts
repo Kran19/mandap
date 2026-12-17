@@ -130,7 +130,7 @@ describe('AuthService', () => {
   describe('verifyLoginOtp', () => {
     it('should return tokens on valid OTP', async () => {
       mockOtp.verifyOtp.mockResolvedValue('u1');
-      const mockUser = { id: 'u1', phone: '+14155552671', email: 'test@test.com' };
+      const mockUser = { id: 'u1', phone: '+14155552671', email: 'test@test.com', status: UserStatus.ACTIVE };
       mockPrisma.user.findUnique.mockResolvedValue(mockUser);
       mockJwt.sign.mockReturnValue('token');
 
@@ -138,7 +138,20 @@ describe('AuthService', () => {
 
       expect(result).toHaveProperty('accessToken', 'token');
       expect(result).toHaveProperty('refreshToken', 'token');
-      expect(otpService.verifyOtp).toHaveBeenCalledWith('challenge_123', '123456');
+      expect(otpService.verifyOtp).toHaveBeenCalledWith('challenge_123', '123456', 'LOGIN');
+    });
+
+    it('should reject login OTP if user is not ACTIVE', async () => {
+      mockOtp.verifyOtp.mockResolvedValue('u1');
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'u1',
+        phone: '+14155552671',
+        status: UserStatus.SUSPENDED,
+      });
+
+      await expect(service.verifyLoginOtp('challenge_123', '123456')).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
   });
 });

@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { PaginatedResponse, AdminRefundRow } from '@/types';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { RefundsClientTable } from './client-table';
@@ -25,8 +26,11 @@ export default async function RefundsPage({
     const query = new URLSearchParams({ page: page.toString(), limit: limit.toString() });
     if (search) query.set('search', search);
     response = await fetchApi<PaginatedResponse<AdminRefundRow>>(`/api/v1/admin/refunds?${query.toString()}`);
-  } catch (error: any) {
-    errorMsg = error.status === 403 ? 'You do not have permission to view refunds.' : error.message || 'Failed to load refunds.';
+  } catch (error: unknown) {
+    errorMsg =
+      getErrorStatus(error) === 403
+        ? 'You do not have permission to view refunds.'
+        : getErrorMessage(error, 'Failed to load refunds.');
   }
 
   return (

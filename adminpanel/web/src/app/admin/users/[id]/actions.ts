@@ -1,23 +1,27 @@
 'use server';
 
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
+import { UserSubscriptionSummary } from '@/types';
 import { revalidatePath } from 'next/cache';
 
 export async function updateUserStatus(userId: string, status: string) {
   try {
-    await fetchApi(`/api/v1/admin/users/${userId}`, {
+    const safeUserId = assertSafeId(userId, 'user ID');
+    await fetchApi(`/api/v1/admin/users/${safeUserId}`, {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     });
 
     revalidatePath('/admin/users');
-    revalidatePath(`/admin/users/${userId}`);
+    revalidatePath(`/admin/users/${safeUserId}`);
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to modify users.' };
     }
-    return { error: error.message || 'Failed to update user status.' };
+    return { error: getErrorMessage(error, 'Failed to update user status.') };
   }
 }
 
@@ -38,19 +42,20 @@ export async function updateUserDetails(
   },
 ) {
   try {
-    await fetchApi(`/api/v1/admin/users/${userId}`, {
+    const safeUserId = assertSafeId(userId, 'user ID');
+    await fetchApi(`/api/v1/admin/users/${safeUserId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     });
 
     revalidatePath('/admin/users');
-    revalidatePath(`/admin/users/${userId}`);
+    revalidatePath(`/admin/users/${safeUserId}`);
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to edit users.' };
     }
-    return { error: error.message || 'Failed to update user details.' };
+    return { error: getErrorMessage(error, 'Failed to update user details.') };
   }
 }
 
@@ -66,11 +71,12 @@ export async function extendUserTrial(
   },
 ) {
   try {
+    const safeUserId = assertSafeId(userId, 'user ID');
     const res = await fetchApi<{
       success: boolean;
       daysAdded: number;
-      subscription: any;
-    }>(`/api/v1/admin/users/${userId}/extend-trial`, {
+      subscription: UserSubscriptionSummary;
+    }>(`/api/v1/admin/users/${safeUserId}/extend-trial`, {
       method: 'POST',
       body: JSON.stringify({
         mode: options?.mode ?? 'add',
@@ -83,45 +89,47 @@ export async function extendUserTrial(
     });
 
     revalidatePath('/admin/users');
-    revalidatePath(`/admin/users/${userId}`);
+    revalidatePath(`/admin/users/${safeUserId}`);
     revalidatePath('/admin/subscriptions');
     revalidatePath('/admin');
     return { success: true, data: res };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to extend trials or subscriptions.' };
     }
-    return { error: error.message || 'Failed to extend trial or subscription.' };
+    return { error: getErrorMessage(error, 'Failed to extend trial or subscription.') };
   }
 }
 
 export async function resetUserTrialClaim(userId: string) {
   try {
+    const safeUserId = assertSafeId(userId, 'user ID');
     const res = await fetchApi<{ success: boolean; deletedClaims: number; deletedSetups: number }>(
-      `/api/v1/admin/users/${userId}/reset-trial-claim`,
+      `/api/v1/admin/users/${safeUserId}/reset-trial-claim`,
       { method: 'POST' },
     );
 
-    revalidatePath(`/admin/users/${userId}`);
+    revalidatePath(`/admin/users/${safeUserId}`);
     return { success: true, data: res };
-  } catch (error: any) {
-    return { error: error.message || 'Failed to reset trial claim.' };
+  } catch (error: unknown) {
+    return { error: getErrorMessage(error, 'Failed to reset trial claim.') };
   }
 }
 
 export async function deleteUser(userId: string) {
   try {
-    await fetchApi(`/api/v1/admin/users/${userId}`, {
+    const safeUserId = assertSafeId(userId, 'user ID');
+    await fetchApi(`/api/v1/admin/users/${safeUserId}`, {
       method: 'DELETE',
     });
 
     revalidatePath('/admin/users');
     revalidatePath('/admin');
     return { success: true };
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       return { error: 'You do not have permission to delete users.' };
     }
-    return { error: error.message || 'Failed to delete user.' };
+    return { error: getErrorMessage(error, 'Failed to delete user.') };
   }
 }

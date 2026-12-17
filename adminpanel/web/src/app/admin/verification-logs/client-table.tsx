@@ -62,7 +62,9 @@ export function VerificationLogsClientTable({
       cell: (log: VerificationLog) => {
         const candidateName = log.user 
           ? `${log.user.firstName || ''} ${log.user.lastName || ''}`.trim() || 'Candidate'
-          : (log.metadata?.candidateName || 'Candidate');
+          : (typeof log.metadata?.candidateName === 'string' && log.metadata.candidateName
+              ? log.metadata.candidateName
+              : 'Candidate');
 
         return (
           <div>

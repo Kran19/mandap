@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
 import { DEFAULT_PAGE_LIMIT, parsePositiveInt } from '@/lib/pagination';
 import { PermissionsClientTable } from './client-table';
 
@@ -22,11 +23,11 @@ export default async function PermissionsPage({
 
   try {
     permissions = await fetchApi<{ action: string }[]>('/api/v1/admin/permissions');
-  } catch (error: any) {
-    if (error.status === 403) {
+  } catch (error: unknown) {
+    if (getErrorStatus(error) === 403) {
       errorMsg = 'You do not have permission to view permissions.';
     } else {
-      errorMsg = error.message || 'Failed to load permissions.';
+      errorMsg = getErrorMessage(error, 'Failed to load permissions.');
     }
   }
 

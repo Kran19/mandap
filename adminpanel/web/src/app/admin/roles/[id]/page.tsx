@@ -2,6 +2,8 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage, getErrorStatus } from '@/lib/errors';
+import { assertSafeId } from '@/lib/validation/id';
 import { AdminRoleModel } from '@/types';
 import { ArrowLeft } from 'lucide-react';
 import RoleForm from './RoleForm';
@@ -16,26 +18,32 @@ export default async function RoleDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = await params;
-  const id = resolvedParams.id;
+  let safeId: string;
+  try {
+    safeId = assertSafeId(resolvedParams.id, 'role ID');
+  } catch {
+    notFound();
+  }
   
   let role: AdminRoleModel | null = null;
-  let allPermissions: any[] = [];
+  let allPermissions: Array<{ action: string }> = [];
   let errorMsg = null;
 
   try {
     const [roleRes, permRes] = await Promise.all([
-      fetchApi<AdminRoleModel>(`/api/v1/admin/roles/${id}`),
-      fetchApi<any[]>('/api/v1/admin/permissions'),
+      fetchApi<AdminRoleModel>(`/api/v1/admin/roles/${safeId}`),
+      fetchApi<Array<{ action: string }>>('/api/v1/admin/permissions'),
     ]);
     role = roleRes;
     allPermissions = permRes;
-  } catch (error: any) {
-    if (error.status === 404) {
+  } catch (error: unknown) {
+    const status = getErrorStatus(error);
+    if (status === 404) {
       notFound();
-    } else if (error.status === 403) {
+    } else if (status === 403) {
       errorMsg = "You do not have permission to view this role.";
     } else {
-      errorMsg = error.message || "Failed to load role.";
+      errorMsg = getErrorMessage(error, "Failed to load role.");
     }
   }
 

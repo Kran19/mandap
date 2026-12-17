@@ -1,6 +1,7 @@
 'use server';
 
 import { fetchApi } from '@/lib/api/client';
+import { getErrorMessage } from '@/lib/errors';
 import { revalidatePath } from 'next/cache';
 
 export interface UpdateProfileInput {
@@ -33,25 +34,25 @@ export async function updateAdminProfile(data: UpdateProfileInput) {
     revalidatePath('/admin');
     revalidatePath('/admin/settings');
     return { success: true, user: updated };
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
-      error: error.message || 'Failed to update profile.',
+      error: getErrorMessage(error, 'Failed to update profile.'),
     };
   }
 }
 
 export async function changeAdminPassword(data: ChangePasswordInput) {
   try {
-    const res = await fetchApi('/api/v1/admin/me/change-password', {
+    const res = await fetchApi<{ message?: string }>('/api/v1/admin/me/change-password', {
       method: 'POST',
       body: JSON.stringify(data),
     });
 
     revalidatePath('/admin/settings');
-    return { success: true, message: (res as any)?.message || 'Password updated successfully.' };
-  } catch (error: any) {
+    return { success: true, message: res?.message || 'Password updated successfully.' };
+  } catch (error: unknown) {
     return {
-      error: error.message || 'Failed to change password.',
+      error: getErrorMessage(error, 'Failed to change password.'),
     };
   }
 }
@@ -69,9 +70,9 @@ export async function updateGlobalAppSettings(data: UpdateAppSettingsInput) {
     revalidatePath('/admin/subscriptions');
     revalidatePath('/admin/verification-logs');
     return { success: true, settings: updated };
-  } catch (error: any) {
+  } catch (error: unknown) {
     return {
-      error: error.message || 'Failed to update global settings.',
+      error: getErrorMessage(error, 'Failed to update global settings.'),
     };
   }
 }
